@@ -3,6 +3,7 @@ import { kvs } from '@forge/kvs';
 import {
   auditSingleIssue,
   auditProject,
+  checkProjectAdmin,
   searchConfluenceSops,
   linkSopToIssue,
   recordEvidenceSignoff,
@@ -37,11 +38,14 @@ resolver.define('linkSop', async ({ context, payload }) => {
 
 resolver.define('recordSignoff', async ({ context, payload }) => {
   const issueKey = payload?.issueKey || context?.extension?.issue?.key;
-  const { evidenceType, note } = payload || {};
+  const { evidenceType, note, safetyClass, verdict } = payload || {};
   if (!issueKey || !evidenceType) {
     throw new Error('Missing issueKey or evidenceType');
   }
-  return recordEvidenceSignoff(issueKey, evidenceType, note);
+  return recordEvidenceSignoff(issueKey, evidenceType, note, {
+    safetyClass: safetyClass || '',
+    verdict: verdict || 'PASS',
+  });
 });
 
 resolver.define('createRemediationTask', async ({ context, payload }) => {
@@ -55,11 +59,12 @@ resolver.define('createRemediationTask', async ({ context, payload }) => {
 
 resolver.define('getProjectAudit', async ({ context, payload }) => {
   const projectKey = payload?.projectKey || context?.extension?.project?.key || 'MED';
-  const [summary, spaces] = await Promise.all([
+  const [summary, spaces, isAdmin] = await Promise.all([
     auditProject(projectKey),
     listConfluenceSpaces(),
+    checkProjectAdmin(projectKey),
   ]);
-  return { summary, spaces };
+  return { summary, spaces, isAdmin };
 });
 
 resolver.define('publishAuditPack', async ({ context, payload }) => {
@@ -70,20 +75,24 @@ resolver.define('publishAuditPack', async ({ context, payload }) => {
 
 resolver.define('saveProjectConfig', async ({ context, payload }) => {
   const projectKey = payload?.projectKey || context?.extension?.project?.key || 'MED';
-  const threshold = Math.max(50, Math.min(100, Number(payload?.releaseGateThreshold || 85)));
+  const isAdmin = await checkProjectAdmin(projectKey);
+  if (!isAdmin) {
+    throw new Error('Only Jira Project Administrators can modify Release Gate thresholds.');
+  }
+  const threshold = Math.max(70, Math.min(100, Number(payload?.releaseGateThreshold || 85)));
   await kvs.set(`audit:config:${projectKey}`, { releaseGateThreshold: threshold });
   return auditProject(projectKey);
 });
 
 resolver.define('getMacroMatrix', async ({ payload }) => {
   const projectKey = (payload?.projectKey || 'MED').trim().toUpperCase();
+  // Always evaluate live under the viewing user's permissions — never leak another user's cached data
   try {
-    // Live evaluation using user context; falls back to cached KVS snapshot if needed
     return await auditProject(projectKey);
   } catch (err) {
-    const cached = await kvs.get(`audit:project:${projectKey}`);
-    if (cached) return cached;
-    return { error: err?.message || `Unable to load audit matrix for ${projectKey}` };
+    return {
+      error: `Unable to load live compliance matrix for project ${projectKey}. Verify you have Browse Projects permission. (${err?.message || 'Access denied'})`,
+    };
   }
 });
 
