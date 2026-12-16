@@ -12,7 +12,7 @@
 ## Quick Links for Judges
 
 - **One-Click Production Install Link (Jira + Confluence):** [Install AuditPulse via Atlassian Developer Console](https://developer.atlassian.com/console/install/4bc0d5cd-f91a-4ad3-831f-c7198a94a8ea?signature=AYABeFdKcIXAvuCK7LVc8xCiYdMAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBXvhySDfH8jC%2FpTF4tsVNMgAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDBqHadU20gFnUD4MuQIBEIA7teDBVLw6AeLERg5J8XQHp4iGvdqH5iBTCjB63zm%2BR2P%2B3jNWemDRk0VeP%2FxvyrP0ra2YVAck%2BS3dfu4AB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgG4PEm743FYT%2FvJb768n6UGAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMxug%2B9lViOu%2Fiej%2F0AgEQgDv2%2Fj1K4A8Wr5SO0o7GVKsAdBB1gSYBNiDjvqgy7jw%2FqTEJUJSVMnpMUpmtbUva3onWt2FIwD6dIU7fMAAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAfieI8Hji1ebWKJzIkWjUzkAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAxl3CU76jh63NcVxHsCARCAO0HkJ3Bu0m1X2teBXVRn7n%2Fladu8UHOlkrBSlNgIYHy3tfjyJGsmilpu5Kc1KtBcQnAbDwOFIMyIMo3IAgAAAAAMAAAQAAAAAAAAAAAAAAAAAC3lF3CZTL0fAloQs0gF3LL%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADJe6Kh9ijMMDevj%2F71shKfgvmUkQdLZCV%2Bq6yusU9Cq%2B3QBjn7xRnsloiZpb9qracnbWBsvLU0IYb7cym7o4mA7pB8%3D&product=jira)
-- **Demo Video (<5 min):** https://youtu.be/_CskH01vJtw
+- **Demo Video (<5 min):** https://youtu.be/YEJY-y_yRqk
 - **MCP Agent Skill:** [`SKILL.md`](SKILL.md)
 
 ---
@@ -49,9 +49,15 @@ Flags missing controls immediately (rejecting negated phrases like *"QA verifica
 ![AuditPulse Framework Compliance Analytics](docs/screenshots/02_framework_analytics.png)
 ![AuditPulse Confluence Evidence Pack](docs/screenshots/04_confluence_audit_pack.png)
 
+### Clean-Site Production Installation Verified (`auditpulse-clean26.atlassian.net`)
+Verified end-to-end via the Shareable Production Install Link on a brand-new Atlassian Cloud site:
+![Clean Site Installation Proof](docs/screenshots/08_clean_site_install.png)
+
 ---
 
 ## 3. Architecture (Runs on Atlassian Forge, $0 Forge LLM Cost)
+
+![AuditPulse Architecture Overview](docs/screenshots/architecture_overview.png)
 
 ```mermaid
 flowchart TD
