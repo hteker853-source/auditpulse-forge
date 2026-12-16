@@ -5,7 +5,7 @@
 
 [![Runs on Atlassian](https://img.shields.io/badge/Runs%20on-Atlassian%20Forge-0052CC?style=flat-square)](https://developer.atlassian.com/platform/forge/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-00875A?style=flat-square)](LICENSE)
-[![Unit Tests: 11/11 Passing](https://img.shields.io/badge/Compliance%20Tests-11%2F11%20Passing-00875A?style=flat-square)](tests/complianceEngine.test.mjs)
+[![Unit Tests: 18/18 Passing](https://img.shields.io/badge/Compliance%20Tests-18%2F18%20Passing-00875A?style=flat-square)](tests/complianceEngine.test.mjs)
 
 ---
 
@@ -22,10 +22,10 @@
 Regulated engineering teams in **medical devices (IEC 62304)**, **financial services (SOC 2 Type II CC8.1)**, and **enterprise security (ISO/IEC 27001:2022 Annex A.8.32)** already track software changes in Jira and maintain Standard Operating Procedures (SOPs) in Confluence. Before every release, however, QA and compliance engineers spend hours per change manually auditing tickets, comments, and wiki pages to prove:
 
 1. Documented change rationale and scope (`SOC 2 CC8.1` / `ISO 27001 A.8.32`)
-2. Explicit safety/risk classification (`IEC 62304 Clauses 4.3 & 5.5` / `ISO 14971`)
+2. Explicit safety/risk classification (`IEC 62304 Clause 4.3` / `ISO 14971`)
 3. Verified linkage to a governing Confluence SOP (`IEC 62304 Clauses 6.2 & 8.2` / `ISO 27001 A.8.32`)
 4. Independent peer review with **Segregation of Duties** (`SOC 2 CC8.1` / `ISO 27001 A.8.25`)
-5. Objective QA verification & test evidence (`IEC 62304 Clause 5.7` / `SOC 2 CC8.1`)
+5. Objective QA verification & test evidence (`IEC 62304 Clauses 5.5 & 5.7` / `SOC 2 CC8.1`)
 
 One unverified Class C change can block a clinical release or trigger a major audit finding.
 
@@ -50,7 +50,7 @@ Flags missing controls immediately (rejecting negated phrases like *"QA verifica
 ![AuditPulse Confluence Evidence Pack](docs/screenshots/04_confluence_audit_pack.png)
 
 ### Clean-Site Production Installation Verified (`auditpulse-clean26.atlassian.net`)
-Verified end-to-end via the Shareable Production Install Link on a brand-new Atlassian Cloud site:
+Verified via the Shareable Production Install Link on a brand-new Atlassian Cloud site (`auditpulse-clean26.atlassian.net` — Jira installation verified via `forge install list`, Version 2 Up-to-date):
 ![Clean Site Installation Proof](docs/screenshots/08_clean_site_install.png)
 
 ---
@@ -89,10 +89,10 @@ flowchart TD
 | # | Control | Standards & Clauses | Weight | Safeguards |
 |---|---|---|---|---|
 | 1 | **Change Justification & Scope** | SOC 2 CC8.1 · ISO 27001 A.8.32 | 15 pts | Minimum 60-character rationale |
-| 2 | **Risk & Safety Classification** | IEC 62304 Clauses 4.3 & 5.5 · ISO 14971 | 20 pts | Explicit Class A/B/C or HAZ-/SEC-/AUD- ID |
+| 2 | **Risk & Safety Classification** | IEC 62304 Clause 4.3 · ISO 14971 | 20 pts | Explicit Class A/B/C or HAZ-/SEC-/AUD- ID |
 | 3 | **Confluence SOP Linkage** | IEC 62304 Clauses 6.2 & 8.2 · ISO 27001 A.8.32 | 25 pts | Governing SOP links only (excludes Evidence Packs & unrelated pages) |
 | 4 | **Independent Peer Review** | SOC 2 CC8.1 (SoD) · ISO 27001 A.8.25 | 20 pts | Rejects negated comments; blocks assignee self-approval |
-| 5 | **QA Verification Evidence** | IEC 62304 Clause 5.7 · SOC 2 CC8.1 | 20 pts | Rejects failed/missing phrases; requires evidence-named attachments or pass record |
+| 5 | **QA Verification Evidence** | IEC 62304 Clauses 5.5 & 5.7 · SOC 2 CC8.1 | 20 pts | Rejects failed/missing phrases; requires evidence-named attachments or pass record |
 
 ---
 

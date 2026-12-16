@@ -27,10 +27,13 @@ export const FRAMEWORKS = {
   },
 };
 
-const NEGATION_RE =
-  /\b(not\s+verified|not\s+approved|failed|failing|missing|pending|requested|todo|needs?\s+(?:peer\s*review|qa|verification|sop|review)|without\s+(?:qa|review|verification)|unverified|rejected)\b/i;
+const ZERO_FAIL_RE = /\b(?:0|zero|no)\s+(?:failed|failures?|errors?|defects?|criticals?|highs?)\b/gi;
 
-const SOP_TITLE_RE = /\b(sop[-_\s]?[a-z0-9-]+|standard\s+operating\s+procedure|change\s+management\s+policy|verification\s*(?:&|and)\s*validation\s*protocol|release\s+gate\s+checklist)\b/i;
+const NEGATION_RE =
+  /\b(did\s+not\s+pass|not\s+passed|not\s+verified|not\s+approved|failed|failing|failures?|missing|pending|requested|todo|needs?\s+(?:peer\s*review|qa|verification|sop|review)|without\s+(?:qa|review|verification)|unverified|rejected|incomplete|unresolved)\b/i;
+
+const SOP_TITLE_RE =
+  /\b(sop[-_][a-z]{2,5}[-_]\d{2,4}|standard\s+operating\s+procedure|change\s+management\s+policy|verification\s*(?:&|and)\s*validation\s*protocol|release\s+gate\s+checklist)\b/i;
 
 /**
  * Safely extracts plain text from Jira ADF (Atlassian Document Format) or string.
@@ -45,29 +48,41 @@ export function extractAdfText(node) {
   return out.replace(/\s+/g, ' ').trim();
 }
 
+const CLASS_RANK = { 'CLASS A': 1, 'CLASS B': 2, 'CLASS C': 3 };
+
 /**
  * Detects explicit IEC 62304 safety class (Class A, B, or C) from text, labels, or structured sign-offs.
+ * Monotonic safety rule: structured sign-offs may elevate or set a class, but NEVER downgrade an existing Class C/B label.
  */
 export function detectSafetyClass(combinedText, labels = [], signoffs = []) {
+  const candidates = [];
   const structuredRisk = [...signoffs].reverse().find((s) => s.type === 'risk_classification' && s.safetyClass);
-  if (structuredRisk?.safetyClass) return structuredRisk.safetyClass.toUpperCase();
+  if (structuredRisk?.safetyClass) {
+    const norm = structuredRisk.safetyClass.toUpperCase().trim();
+    if (CLASS_RANK[norm]) candidates.push(norm);
+  }
 
   const lowerLabels = labels.map((l) => String(l).toLowerCase());
-  if (lowerLabels.includes('class-c')) return 'CLASS C';
-  if (lowerLabels.includes('class-b')) return 'CLASS B';
-  if (lowerLabels.includes('class-a')) return 'CLASS A';
+  if (lowerLabels.includes('class-c')) candidates.push('CLASS C');
+  if (lowerLabels.includes('class-b')) candidates.push('CLASS B');
+  if (lowerLabels.includes('class-a')) candidates.push('CLASS A');
 
-  const m = combinedText.match(/\bclass\s*([abc])\b/i);
-  if (m) return `CLASS ${m[1].toUpperCase()}`;
-  return null;
+  // Strict prose match: requires "safety class C", "risk class B", "IEC 62304 Class C" (never matches "base class a bit")
+  const m = combinedText.match(/\b(?:safety|risk|iec\s*62304)\s+class\s*[:\-]?\s*([abc])\b/i);
+  if (m) candidates.push(`CLASS ${m[1].toUpperCase()}`);
+
+  if (candidates.length === 0) return null;
+  return candidates.sort((a, b) => CLASS_RANK[b] - CLASS_RANK[a])[0];
 }
 
 /**
  * Checks whether a comment is a genuine positive approval/verification (never negated/pending).
+ * Strips explicit zero-failure phrases ("0 failed", "no failures") before negation screening.
  */
 function isPositiveMatch(text, positiveRe) {
   if (!text || !positiveRe.test(text)) return false;
-  if (NEGATION_RE.test(text)) return false;
+  const sanitized = text.replace(ZERO_FAIL_RE, '');
+  if (NEGATION_RE.test(sanitized)) return false;
   return true;
 }
 
@@ -100,7 +115,9 @@ export function evaluateIssue({ issue, remoteLinks = [], signoffs = [], teamwork
   }));
 
   const attachments = (fields.attachment || []).filter((a) =>
-    /(test|qa|report|verif|valid|evidence|protocol|audit|scan|sbom)/i.test(a?.filename || '')
+    /(?:^|[-_.\s/])(?:test[-_]?report|qa[-_]?report|qa[-_]?evidence|verification|validation|hil[-_]?report|junit|pytest|coverage[-_]?report|sbom|pentest|security[-_]?scan|audit[-_]?report)(?:$|[-_.\s])/i.test(
+      a?.filename || ''
+    )
   );
 
   const combinedText = `${summary}\n${descriptionText}\n${labels.join(' ')}`;
@@ -134,8 +151,7 @@ export function evaluateIssue({ issue, remoteLinks = [], signoffs = [], teamwork
     if (/auditpulse\s+evidence\s+pack/i.test(title)) continue;
     const isConfluenceSop =
       (url.includes('/wiki/') && SOP_TITLE_RE.test(title)) ||
-      SOP_TITLE_RE.test(title) ||
-      title.includes('(AuditPulse SOP)');
+      (url.includes('/wiki/') && title.includes('(AuditPulse SOP)'));
     if (isConfluenceSop) {
       linkedSops.push({ title, url, source: 'Jira Remote Link' });
     }
@@ -167,7 +183,13 @@ export function evaluateIssue({ issue, remoteLinks = [], signoffs = [], teamwork
   // 4. Independent Peer Review Sign-off (20 pts) — enforces Segregation of Duties!
   const structuredPeer = [...signoffs].reverse().find((s) => s.type === 'peer_review' && s.verdict === 'PASS');
   const peerPositiveRe = /\b(peer\s*review\s*(?:approved|passed|completed|signed\s*off)|code\s*review\s*(?:approved|passed|completed)|security\s*architecture\s*review\s*(?:approved|signed\s*off)|approved\s+by\s+[a-z])/i;
-  const peerComment = comments.find((c) => isPositiveMatch(c.text, peerPositiveRe));
+  const matchingPeerComments = comments.filter((c) => isPositiveMatch(c.text, peerPositiveRe));
+  const independentPeerComment = matchingPeerComments.find(
+    (c) => !(assigneeId && c.authorId && assigneeId === c.authorId)
+  );
+  const selfPeerComment = !independentPeerComment
+    ? matchingPeerComments.find((c) => assigneeId && c.authorId && assigneeId === c.authorId)
+    : null;
   const peerSubtaskDone = subtasks.find(
     (st) =>
       /(peer\s*review|code\s*review)/i.test(st.summary) &&
@@ -187,9 +209,13 @@ export function evaluateIssue({ issue, remoteLinks = [], signoffs = [], teamwork
       hasPeerReview = true;
       peerEvidence = `Independent peer review by ${structuredPeer.approverName} (${structuredPeer.timestamp.slice(0, 10)}): "${structuredPeer.note}"`;
     }
-  } else if (peerComment) {
+  } else if (independentPeerComment) {
     hasPeerReview = true;
-    peerEvidence = `Signed off by ${peerComment.author}: "${peerComment.text.slice(0, 95)}"`;
+    peerEvidence = `Independent review signed off by ${independentPeerComment.author}: "${independentPeerComment.text.slice(0, 95)}"`;
+  } else if (selfPeerComment) {
+    sodViolation = true;
+    hasPeerReview = false;
+    peerEvidence = `Segregation of Duties violation: assignee (${selfPeerComment.author}) cannot self-approve peer review via comment (SOC 2 CC8.1).`;
   } else if (peerSubtaskDone) {
     hasPeerReview = true;
     peerEvidence = `Completed review sub-task ${peerSubtaskDone.key}.`;
@@ -230,7 +256,7 @@ export function evaluateIssue({ issue, remoteLinks = [], signoffs = [], teamwork
     {
       id: 'risk_classification',
       name: 'Risk & Safety Classification',
-      standard: 'IEC 62304 Clause 4.3 & 5.5 / ISO 14971',
+      standard: 'IEC 62304 Clause 4.3 / ISO 14971',
       frameworks: ['IEC_62304'],
       weight: 20,
       passed: hasRiskClass,
@@ -261,7 +287,7 @@ export function evaluateIssue({ issue, remoteLinks = [], signoffs = [], teamwork
     {
       id: 'qa_verification',
       name: 'QA Verification & Test Evidence',
-      standard: 'IEC 62304 Clause 5.7 / SOC 2 CC8.1',
+      standard: 'IEC 62304 Clauses 5.5 & 5.7 / SOC 2 CC8.1',
       frameworks: ['IEC_62304', 'SOC2_CC8'],
       weight: 20,
       passed: hasQaEvidence,

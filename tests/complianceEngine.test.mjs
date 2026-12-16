@@ -151,4 +151,69 @@ assert.equal(gateCheck.unverifiedClassCCount, 1);
 // 11. Unique SOP counting (same SOP linked on 2 issues counts as 1 unique SOP, not 2!)
 assert.equal(gateCheck.uniqueSopCount, 1);
 
-console.log('ALL 11 STRICT AUDITPULSE COMPLIANCE ENGINE TESTS PASSED!');
+// 12. Adversarial SoD bypass via comment: assignee commenting "Peer review approved" MUST FAIL!
+const sodCommentBypass = evaluateIssue({
+  issue: makeIssue({
+    key: 'MED-SOD-C',
+    assignee: { accountId: 'acc-dev-1', displayName: 'Alice Dev' },
+    comments: [{ id: '1', author: { accountId: 'acc-dev-1', displayName: 'Alice Dev' }, body: 'Peer review approved by me.' }],
+  }),
+});
+assert.equal(sodCommentBypass.controls.find((c) => c.id === 'peer_review').passed, false);
+assert.equal(sodCommentBypass.controls.find((c) => c.id === 'peer_review').sodViolation, true);
+
+// 13. Adversarial Class C downgrade: structured sign-off "Class A" MUST NOT downgrade existing class-c label!
+const classCDowngrade = evaluateIssue({
+  issue: makeIssue({ key: 'MED-DOWN', labels: ['class-c'] }),
+  signoffs: [{ type: 'risk_classification', verdict: 'PASS', safetyClass: 'CLASS A', approverId: 'acc-1', approverName: 'User', timestamp: '2026-12-16T20:00:00Z', note: 'Trying downgrade' }],
+});
+assert.equal(classCDowngrade.safetyClass, 'CLASS C');
+assert.equal(classCDowngrade.isClassC, true);
+
+// 14. Adversarial QA failure phrase: "Test suite executed, 14 tests did not pass" MUST FAIL!
+const didNotPassQa = evaluateIssue({
+  issue: makeIssue({
+    key: 'MED-FAIL14',
+    comments: [{ id: '1', author: { accountId: 'acc-qa', displayName: 'QA' }, body: 'Test suite executed, 14 tests did not pass.' }],
+  }),
+});
+assert.equal(didNotPassQa.controls.find((c) => c.id === 'qa_verification').passed, false);
+
+// 15. Legitimate zero-failure QA phrase: "QA verification passed, 0 failed" MUST PASS!
+const zeroFailQa = evaluateIssue({
+  issue: makeIssue({
+    key: 'MED-ZERO0',
+    comments: [{ id: '1', author: { accountId: 'acc-qa', displayName: 'QA' }, body: 'QA verification passed, 0 failed across 142 cases.' }],
+  }),
+});
+assert.equal(zeroFailQa.controls.find((c) => c.id === 'qa_verification').passed, true);
+
+// 16. Adversarial SOP spoofing: non-wiki URL titled "sop-lunch" or "Sophie" MUST NOT pass!
+const fakeSop = evaluateIssue({
+  issue: makeIssue({ key: 'MED-FAKESOP' }),
+  remoteLinks: [
+    { object: { url: 'https://example.com/lunch', title: 'sop-lunch menu' } },
+    { object: { url: 'https://site.atlassian.net/wiki/spaces/TEAM/pages/99', title: 'Sophie onboarding notes' } },
+  ],
+});
+assert.equal(fakeSop.controls.find((c) => c.id === 'sop_linkage').passed, false);
+
+// 17. Adversarial filename spoofing: "latest-contest.png" MUST NOT pass QA!
+const fakeAttach = evaluateIssue({
+  issue: makeIssue({ key: 'MED-FAKEATT', attachment: [{ filename: 'latest-contest.png' }] }),
+});
+assert.equal(fakeAttach.controls.find((c) => c.id === 'qa_verification').passed, false);
+
+// 18. Adversarial prose class match: "Refactor the base class a bit" MUST NOT trigger Class A!
+const proseClass = evaluateIssue({
+  issue: makeIssue({
+    key: 'MED-PROSE',
+    labels: [],
+    summary: 'Refactor the base class a bit for cleaner imports',
+    description: 'Refactor the base class a bit across our utility modules to reduce circular dependencies in the build.',
+  }),
+});
+assert.equal(proseClass.safetyClass, 'UNCLASSIFIED');
+assert.equal(proseClass.controls.find((c) => c.id === 'risk_classification').passed, false);
+
+console.log('ALL 18 STRICT & ADVERSARIAL AUDITPULSE COMPLIANCE ENGINE TESTS PASSED!');
