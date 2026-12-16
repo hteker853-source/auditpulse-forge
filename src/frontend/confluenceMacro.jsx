@@ -1,0 +1,148 @@
+import React, { useEffect, useState, useCallback } from 'react';
+import ForgeReconciler, {
+  Box,
+  Button,
+  DynamicTable,
+  Heading,
+  Inline,
+  Lozenge,
+  ProgressBar,
+  SectionMessage,
+  Spinner,
+  Stack,
+  Strong,
+  Text,
+  Textfield,
+  xcss,
+} from '@forge/react';
+import { invoke } from '@forge/bridge';
+
+const cardStyle = xcss({
+  backgroundColor: 'elevation.surface.raised',
+  borderColor: 'color.border',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderRadius: 'border.radius.200',
+  padding: 'space.200',
+});
+
+const gradeAppearance = (grade) => {
+  if (grade === 'AUDIT_READY') return 'success';
+  if (grade === 'NEEDS_EVIDENCE') return 'moved';
+  return 'removed';
+};
+
+const MacroApp = () => {
+  const [projectKey, setProjectKey] = useState('MED');
+  const [summary, setSummary] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const loadMatrix = useCallback(async (keyToLoad) => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await invoke('getMacroMatrix', { projectKey: keyToLoad });
+      if (res?.error) setError(res.error);
+      else setSummary(res);
+    } catch (e) {
+      setError(e?.message || 'Failed to load traceability matrix.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadMatrix('MED');
+  }, [loadMatrix]);
+
+  const head = {
+    cells: [
+      { key: 'key', content: 'Issue' },
+      { key: 'summary', content: 'Change Summary' },
+      { key: 'score', content: 'Score' },
+      { key: 'status', content: 'Audit Status' },
+      { key: 'sops', content: 'Linked SOPs' },
+      { key: 'gaps', content: 'Missing Controls' },
+    ],
+  };
+
+  const rows = (summary?.issues || []).map((iss) => ({
+    key: iss.issueKey,
+    cells: [
+      { key: 'key', content: <Text><Strong>{iss.issueKey}</Strong></Text> },
+      { key: 'summary', content: <Text>{iss.summary}</Text> },
+      { key: 'score', content: <Text><Strong>{iss.score}/100</Strong></Text> },
+      {
+        key: 'status',
+        content: (
+          <Lozenge appearance={gradeAppearance(iss.grade)} isBold>
+            {iss.grade.replace('_', ' ')}
+          </Lozenge>
+        ),
+      },
+      {
+        key: 'sops',
+        content: <Text>{iss.linkedSops?.length ? iss.linkedSops.map((s) => s.title.split(':')[0]).join(', ') : 'None'}</Text>,
+      },
+      {
+        key: 'gaps',
+        content: <Text>{iss.missingControls?.length ? iss.missingControls.map((m) => m.name).join(', ') : 'Audit Ready'}</Text>,
+      },
+    ],
+  }));
+
+  return (
+    <Box xcss={cardStyle}>
+      <Stack space="space.200">
+        <Inline spread="space-between" alignBlock="center">
+          <Stack space="space.050">
+            <Heading as="h3">AuditPulse Live Traceability Matrix</Heading>
+            <Text>Real-time IEC 62304, ISO 27001 A.8.32 &amp; SOC 2 CC8.1 evidence status synced from Jira.</Text>
+          </Stack>
+          <Inline space="space.100" alignBlock="end">
+            <Textfield
+              name="projectKey"
+              label="Jira Project Key"
+              value={projectKey}
+              onChange={(e) => setProjectKey(e.target.value)}
+            />
+            <Button appearance="primary" onClick={() => loadMatrix(projectKey)} isDisabled={loading}>
+              Refresh
+            </Button>
+          </Inline>
+        </Inline>
+
+        {loading ? (
+          <Inline space="space.100" alignBlock="center">
+            <Spinner size="medium" />
+            <Text>Syncing compliance matrix for {projectKey}...</Text>
+          </Inline>
+        ) : error ? (
+          <SectionMessage appearance="warning" title="Matrix Load Notice">
+            <Text>{error}</Text>
+          </SectionMessage>
+        ) : summary ? (
+          <Stack space="space.150">
+            <Inline spread="space-between" alignBlock="center">
+              <Text>
+                <Strong>Project {summary.projectKey} Readiness:</Strong> {summary.averageScore}% ({summary.readyCount}/{summary.totalIssues} Audit-Ready)
+              </Text>
+              <Lozenge appearance={summary.releaseGatePassed ? 'success' : 'removed'} isBold>
+                {summary.releaseGatePassed ? 'RELEASE GATE PASSED' : 'RELEASE GATE BLOCKED'}
+              </Lozenge>
+            </Inline>
+            <ProgressBar value={summary.averageScore / 100} appearance={summary.averageScore >= 85 ? 'success' : 'default'} />
+            <DynamicTable head={head} rows={rows} />
+          </Stack>
+        ) : null}
+      </Stack>
+    </Box>
+  );
+};
+
+ForgeReconciler.render(
+  <React.StrictMode>
+    <MacroApp />
+  </React.StrictMode>
+);

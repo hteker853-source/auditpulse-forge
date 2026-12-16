@@ -1,0 +1,171 @@
+modules:
+  jira:issuePanel:
+    - key: auditpulse-issue-panel
+      resource: issue-panel-ui
+      resolver:
+        function: resolver
+      render: native
+      title: AuditPulse Compliance
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  jira:projectPage:
+    - key: auditpulse-project-page
+      resource: project-page-ui
+      resolver:
+        function: resolver
+      render: native
+      title: AuditPulse Readiness
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  macro:
+    - key: auditpulse-traceability-macro
+      resource: macro-ui
+      resolver:
+        function: resolver
+      render: native
+      title: AuditPulse Traceability Matrix
+      description: Live regulatory compliance traceability matrix linking Jira changes, Confluence SOPs, and verification evidence.
+
+  trigger:
+    - key: auditpulse-issue-trigger
+      function: issueTriggerHandler
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+
+  rovo:agent:
+    - key: auditpulse-compliance-agent
+      name: AuditPulse Compliance Auditor
+      description: Evaluates Jira changes, Confluence SOPs, and Teamwork Graph links against IEC 62304, ISO 27001, and SOC 2 audit controls.
+      prompt: ./src/rovo/prompt.md
+      conversationStarters:
+        - Is this release ready for an IEC 62304 and SOC 2 audit?
+        - Which high-risk Jira changes are missing Confluence SOP links or QA verification?
+        - Create remediation sub-tasks for missing audit evidence in project MED.
+      actions:
+        - evaluate-issue-compliance
+        - evaluate-project-readiness
+        - create-evidence-subtask
+        - generate-audit-pack
+
+  action:
+    - key: evaluate-issue-compliance
+      name: Evaluate Issue Compliance
+      function: rovoEvaluateIssue
+      actionVerb: GET
+      description: Evaluates a single Jira issue against IEC 62304, ISO 27001 A.8.32, and SOC 2 CC8.1 controls and returns its readiness score and missing evidence.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key to audit (for example, MED-1).
+
+    - key: evaluate-project-readiness
+      name: Evaluate Project Audit Readiness
+      function: rovoEvaluateProject
+      actionVerb: GET
+      description: Scans all issues in a Jira project, traverses Teamwork Graph and Confluence SOP links, and returns overall release audit readiness metrics and blocking gaps.
+      inputs:
+        projectKey:
+          title: Jira Project Key
+          type: string
+          required: true
+          description: The Jira project key to audit (for example, MED).
+
+    - key: create-evidence-subtask
+      name: Create Evidence Remediation Sub-task
+      function: rovoCreateRemediation
+      actionVerb: CREATE
+      description: Creates a structured compliance remediation sub-task under a Jira issue for a missing audit control (such as QA verification or SOP linkage).
+      inputs:
+        issueKey:
+          title: Parent Jira Issue Key
+          type: string
+          required: true
+          description: The parent Jira issue key missing compliance evidence.
+        controlName:
+          title: Missing Control Name
+          type: string
+          required: true
+          description: The specific missing compliance control (e.g., QA Verification Evidence, Confluence SOP Link, Risk Classification).
+
+    - key: generate-audit-pack
+      name: Generate Confluence Audit Evidence Pack
+      function: rovoGenerateAuditPack
+      actionVerb: CREATE
+      description: Generates an audit-ready Confluence Traceability Matrix page summarizing all Jira changes, compliance scores, SOP links, and sign-off status for a project.
+      inputs:
+        projectKey:
+          title: Jira Project Key
+          type: string
+          required: true
+          description: The Jira project key to document.
+        spaceKey:
+          title: Confluence Space Key
+          type: string
+          required: false
+          description: Optional Confluence space key where the Audit Evidence Pack page should be published.
+
+  rovo:mcp:
+    - key: auditpulse-mcp-server
+      name: AuditPulse Compliance MCP
+      tools:
+        - evaluate-issue-compliance
+        - evaluate-project-readiness
+        - create-evidence-subtask
+        - generate-audit-pack
+
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: issueTriggerHandler
+      handler: index.issueTriggerHandler
+    - key: rovoEvaluateIssue
+      handler: index.rovoEvaluateIssue
+    - key: rovoEvaluateProject
+      handler: index.rovoEvaluateProject
+    - key: rovoCreateRemediation
+      handler: index.rovoCreateRemediation
+    - key: rovoGenerateAuditPack
+      handler: index.rovoGenerateAuditPack
+
+resources:
+  - key: issue-panel-ui
+    path: src/frontend/index.jsx
+  - key: project-page-ui
+    path: src/frontend/projectPage.jsx
+  - key: macro-ui
+    path: src/frontend/confluenceMacro.jsx
+
+permissions:
+  scopes:
+    - storage:app
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - read:confluence-content.all
+    - write:confluence-content
+    - read:confluence-space.summary
+    - search:confluence
+    - read:space:confluence
+    - write:page:confluence
+    - read:graph:issue:jira
+    - read:graph:page:confluence
+    - read:graph:user:atlassian
+
+app:
+  runtime:
+    name: nodejs26.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/4bc0d5cd-f91a-4ad3-831f-c7198a94a8ea
+  rovo:
+    tag: auditpls
+    description: Automated compliance evidence and audit readiness for regulated teams.
+    keywords:
+      - compliance
+      - audit
+      - traceability
+      - iec62304
+      - soc2

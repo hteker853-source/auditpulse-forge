@@ -1,0 +1,366 @@
+import React, { useEffect, useState, useCallback } from 'react';
+import ForgeReconciler, {
+  BarChart,
+  Box,
+  Button,
+  DynamicTable,
+  Heading,
+  Inline,
+  Link,
+  Lozenge,
+  ProgressBar,
+  SectionMessage,
+  Select,
+  Spinner,
+  Stack,
+  Strong,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
+  Text,
+  Textfield,
+  xcss,
+} from '@forge/react';
+import { invoke } from '@forge/bridge';
+
+const cardStyle = xcss({
+  backgroundColor: 'elevation.surface.raised',
+  borderColor: 'color.border',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderRadius: 'border.radius.200',
+  padding: 'space.250',
+});
+
+const kpiStyle = xcss({
+  backgroundColor: 'elevation.surface.raised',
+  borderColor: 'color.border',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  borderRadius: 'border.radius.200',
+  padding: 'space.200',
+  width: '200px',
+});
+
+const gradeAppearance = (grade) => {
+  if (grade === 'AUDIT_READY') return 'success';
+  if (grade === 'NEEDS_EVIDENCE') return 'moved';
+  return 'removed';
+};
+
+const ProjectDashboard = () => {
+  const [summary, setSummary] = useState(null);
+  const [spaces, setSpaces] = useState([]);
+  const [selectedSpace, setSelectedSpace] = useState(null);
+  const [thresholdInput, setThresholdInput] = useState('85');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [publishedPack, setPublishedPack] = useState(null);
+
+  const loadDashboard = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await invoke('getProjectAudit');
+      setSummary(res.summary);
+      setThresholdInput(String(res.summary?.releaseGateThreshold || 85));
+      const spOpts = (res.spaces || []).map((s) => ({ label: `${s.name} (${s.key})`, value: s.key }));
+      setSpaces(spOpts);
+      if (spOpts.length > 0 && !selectedSpace) {
+        const med = spOpts.find((o) => o.value === 'MEDCOMP') || spOpts[0];
+        setSelectedSpace(med);
+      }
+    } catch (e) {
+      setError(e?.message || 'Failed to load project audit readiness.');
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedSpace]);
+
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
+
+  const handlePublishPack = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const pack = await invoke('publishAuditPack', {
+        projectKey: summary?.projectKey,
+        spaceKey: selectedSpace?.value || '',
+      });
+      setPublishedPack(pack);
+      setNotice(`Published Audit Evidence Pack "${pack.title}" to Confluence space ${pack.spaceKey}.`);
+    } catch (e) {
+      setError(e?.message || 'Failed to publish Audit Evidence Pack.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateFix = async (issueKey, control) => {
+    setBusy(true);
+    setNotice('');
+    try {
+      const res = await invoke('createRemediationTask', {
+        issueKey,
+        controlName: control.name,
+        standardClause: control.standard,
+      });
+      setNotice(`Created remediation task ${res.createdKey} for ${issueKey} (${control.name}).`);
+    } catch (e) {
+      setError(e?.message || 'Failed to create remediation task.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveThreshold = async () => {
+    setBusy(true);
+    setNotice('');
+    try {
+      const updated = await invoke('saveProjectConfig', {
+        projectKey: summary?.projectKey,
+        releaseGateThreshold: Number(thresholdInput) || 85,
+      });
+      setSummary(updated);
+      setNotice(`Release gate threshold updated to ${updated.releaseGateThreshold}%.`);
+    } catch (e) {
+      setError(e?.message || 'Failed to save configuration.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <Box xcss={cardStyle}>
+        <Inline space="space.150" alignBlock="center">
+          <Spinner size="large" />
+          <Text>AuditPulse is scanning Jira changes, Confluence SOPs, and Teamwork Graph links...</Text>
+        </Inline>
+      </Box>
+    );
+  }
+
+  if (error && !summary) {
+    return (
+      <SectionMessage appearance="error" title="Unable to Load AuditPulse Dashboard">
+        <Text>{error}</Text>
+      </SectionMessage>
+    );
+  }
+
+  const chartData = [
+    ['IEC 62304', summary.frameworkAverages?.IEC_62304 || 0, 'Compliance %'],
+    ['ISO 27001', summary.frameworkAverages?.ISO_27001 || 0, 'Compliance %'],
+    ['SOC 2 CC8.1', summary.frameworkAverages?.SOC2_CC8 || 0, 'Compliance %'],
+  ];
+
+  const tableHead = {
+    cells: [
+      { key: 'key', content: 'Issue', width: 10 },
+      { key: 'summary', content: 'Change Summary', width: 28 },
+      { key: 'score', content: 'Score', width: 11 },
+      { key: 'status', content: 'Audit Status', width: 14 },
+      { key: 'sops', content: 'Linked SOPs', width: 15 },
+      { key: 'gaps', content: 'Missing Evidence & Quick Fix', width: 22 },
+    ],
+  };
+
+  const tableRows = (summary.issues || []).map((iss) => ({
+    key: iss.issueKey,
+    cells: [
+      { key: 'key', content: <Text><Strong>{iss.issueKey}</Strong></Text> },
+      { key: 'summary', content: <Text>{iss.summary}</Text> },
+      { key: 'score', content: <Text><Strong>{iss.score}/100</Strong></Text> },
+      {
+        key: 'status',
+        content: (
+          <Lozenge appearance={gradeAppearance(iss.grade)} isBold>
+            {iss.grade.replace('_', ' ')}
+          </Lozenge>
+        ),
+      },
+      {
+        key: 'sops',
+        content: (
+          <Text>
+            {iss.linkedSops?.length ? iss.linkedSops.map((s) => s.title.split(':')[0]).join(', ') : 'None'}
+          </Text>
+        ),
+      },
+      {
+        key: 'gaps',
+        content: iss.missingControls?.length ? (
+          <Stack space="space.075">
+            <Text>{iss.missingControls.map((m) => m.name).join(', ')}</Text>
+            <Button
+              appearance="subtle"
+              spacing="compact"
+              onClick={() => handleCreateFix(iss.issueKey, iss.missingControls[0])}
+              isDisabled={busy}
+            >
+              Create Fix Task
+            </Button>
+          </Stack>
+        ) : (
+          <Lozenge appearance="success">All Controls Satisfied</Lozenge>
+        ),
+      },
+    ],
+  }));
+
+  return (
+    <Stack space="space.250">
+      <Inline spread="space-between" alignBlock="center">
+        <Stack space="space.050">
+          <Heading as="h1">AuditPulse — Release Readiness ({summary.projectKey})</Heading>
+          <Text>Continuous regulatory evidence traceability for IEC 62304, ISO/IEC 27001:2022, and SOC 2 Type II.</Text>
+        </Stack>
+        <Inline space="space.100">
+          <Button appearance="default" onClick={loadDashboard} isDisabled={busy}>
+            Refresh Scan
+          </Button>
+          <Button appearance="primary" onClick={handlePublishPack} isDisabled={busy}>
+            Publish Confluence Audit Pack
+          </Button>
+        </Inline>
+      </Inline>
+
+      {/* Release Gate Verdict */}
+      <SectionMessage
+        appearance={summary.releaseGatePassed ? 'confirmation' : 'warning'}
+        title={
+          summary.releaseGatePassed
+            ? `RELEASE GATE PASSED — Ship with Confidence (${summary.averageScore}% >= ${summary.releaseGateThreshold}%)`
+            : `RELEASE GATE BLOCKED — ${summary.blockedCount} Critical Issue(s) Missing Mandatory Evidence`
+        }
+      >
+        <Text>
+          {summary.readyCount} of {summary.totalIssues} changes are audit-ready.{' '}
+          {summary.totalMissingControls} total control gap(s) detected across IEC 62304, ISO 27001 A.8.32, and SOC 2 CC8.1.
+        </Text>
+      </SectionMessage>
+
+      {notice && (
+        <SectionMessage appearance="confirmation" title="Action Completed">
+          <Text>{notice}</Text>
+          {publishedPack?.webui && (
+            <Link href={`/wiki${publishedPack.webui}`} openNewTab>
+              Open Published Confluence Audit Pack
+            </Link>
+          )}
+        </SectionMessage>
+      )}
+      {error && (
+        <SectionMessage appearance="error" title="Error">
+          <Text>{error}</Text>
+        </SectionMessage>
+      )}
+
+      {/* KPI Row */}
+      <Inline space="space.200">
+        <Box xcss={kpiStyle}>
+          <Stack space="space.050">
+            <Text>Overall Readiness</Text>
+            <Heading as="h2">{summary.averageScore}%</Heading>
+            <ProgressBar value={summary.averageScore / 100} appearance={summary.averageScore >= 85 ? 'success' : 'default'} />
+          </Stack>
+        </Box>
+        <Box xcss={kpiStyle}>
+          <Stack space="space.050">
+            <Text>Audit-Ready Changes</Text>
+            <Heading as="h2">{summary.readyCount} / {summary.totalIssues}</Heading>
+            <Lozenge appearance="success">Verified</Lozenge>
+          </Stack>
+        </Box>
+        <Box xcss={kpiStyle}>
+          <Stack space="space.050">
+            <Text>Blocked Changes</Text>
+            <Heading as="h2">{summary.blockedCount}</Heading>
+            <Lozenge appearance={summary.blockedCount > 0 ? 'removed' : 'success'}>
+              {summary.blockedCount > 0 ? 'Action Required' : 'Clear'}
+            </Lozenge>
+          </Stack>
+        </Box>
+        <Box xcss={kpiStyle}>
+          <Stack space="space.050">
+            <Text>Linked SOPs</Text>
+            <Heading as="h2">{summary.linkedSopCount}</Heading>
+            <Lozenge appearance="inprogress">TWG: {summary.teamworkGraphStatus || 'active'}</Lozenge>
+          </Stack>
+        </Box>
+      </Inline>
+
+      <Tabs id="auditpulse-tabs">
+        <TabList>
+          <Tab>Traceability Matrix ({summary.totalIssues})</Tab>
+          <Tab>Framework Compliance Analytics</Tab>
+          <Tab>Audit Pack &amp; Gate Settings</Tab>
+        </TabList>
+
+        <TabPanel>
+          <Box paddingBlockStart="space.200">
+            <DynamicTable head={tableHead} rows={tableRows} />
+          </Box>
+        </TabPanel>
+
+        <TabPanel>
+          <Box paddingBlockStart="space.200" xcss={cardStyle}>
+            <Stack space="space.200">
+              <Heading as="h3">Compliance Coverage by Regulatory Standard</Heading>
+              <BarChart
+                data={chartData}
+                xAccessor={0}
+                yAccessor={1}
+                colorAccessor={2}
+                title="Regulatory Standard Readiness (%)"
+              />
+            </Stack>
+          </Box>
+        </TabPanel>
+
+        <TabPanel>
+          <Box paddingBlockStart="space.200" xcss={cardStyle}>
+            <Stack space="space.200">
+              <Heading as="h3">Confluence Audit Evidence Pack Publisher</Heading>
+              <Select
+                label="Target Confluence Space"
+                value={selectedSpace}
+                onChange={(val) => setSelectedSpace(val)}
+                options={spaces}
+              />
+              <Button appearance="primary" onClick={handlePublishPack} isDisabled={busy}>
+                Generate &amp; Publish Audit Evidence Pack
+              </Button>
+
+              <Heading as="h3">Release Gate Threshold (%)</Heading>
+              <Inline space="space.150" alignBlock="end">
+                <Textfield
+                  name="threshold"
+                  label="Minimum Average Score to Pass Gate (50–100)"
+                  value={thresholdInput}
+                  onChange={(e) => setThresholdInput(e.target.value)}
+                />
+                <Button appearance="default" onClick={handleSaveThreshold} isDisabled={busy}>
+                  Save Threshold
+                </Button>
+              </Inline>
+            </Stack>
+          </Box>
+        </TabPanel>
+      </Tabs>
+    </Stack>
+  );
+};
+
+ForgeReconciler.render(
+  <React.StrictMode>
+    <ProjectDashboard />
+  </React.StrictMode>
+);
