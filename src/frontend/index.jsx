@@ -69,14 +69,14 @@ const App = () => {
 
   // Link SOP Modal state
   const [sopModalOpen, setSopModalOpen] = useState(false);
-  const [sopQuery, setSopQuery] = useState('SOP');
+  const [sopQuery, setSopQuery] = useState('');
   const [sopResults, setSopResults] = useState([]);
   const [sopLoading, setSopLoading] = useState(false);
 
   // Record Sign-off Modal state
   const [signoffModalOpen, setSignoffModalOpen] = useState(false);
   const [signoffType, setSignoffType] = useState({
-    label: 'Peer Review Approved (SOC 2 CC8.1 / SoD)',
+    label: 'Independent peer review',
     value: 'peer_review',
   });
   const [safetyClassOpt, setSafetyClassOpt] = useState({
@@ -84,6 +84,8 @@ const App = () => {
     value: 'CLASS C',
   });
   const [signoffNote, setSignoffNote] = useState('');
+  const [verdictOpt, setVerdictOpt] = useState({ label: 'Pass', value: 'PASS' });
+  const [evidenceRef, setEvidenceRef] = useState('');
 
   const loadAudit = useCallback(async () => {
     setLoading(true);
@@ -157,12 +159,17 @@ const App = () => {
         evidenceType: signoffType?.value || 'peer_review',
         safetyClass: signoffType?.value === 'risk_classification' ? safetyClassOpt?.value : '',
         note: signoffNote.trim(),
+        verdict: signoffType?.value === 'risk_classification' ? 'PASS' : verdictOpt.value,
+        evidenceRef: evidenceRef.trim(),
       });
       setAudit(updated);
       setSignoffModalOpen(false);
       setSignoffNote('');
+      setEvidenceRef('');
+      setVerdictOpt({ label: 'Pass', value: 'PASS' });
       setNotice(`Structured sign-off recorded — readiness score updated to ${updated.score}/100.`);
     } catch (e) {
+      setSignoffModalOpen(false);
       setError(e?.message || 'Failed to record sign-off.');
     } finally {
       setBusy(false);
@@ -196,7 +203,7 @@ const App = () => {
       <Box xcss={cardStyle}>
         <Inline space="space.150" alignBlock="center">
           <Spinner size="medium" />
-          <Text>AuditPulse is evaluating regulatory controls &amp; Teamwork Graph links...</Text>
+          <Text>Checking signed evidence and linked procedures…</Text>
         </Inline>
       </Box>
     );
@@ -259,8 +266,8 @@ const App = () => {
                     onClick={() => {
                       const opts = {
                         risk_classification: { label: 'Risk & Safety Classification (IEC 62304)', value: 'risk_classification' },
-                        peer_review: { label: 'Peer Review Approved (SOC 2 CC8.1 / SoD)', value: 'peer_review' },
-                        qa_verification: { label: 'QA Verification Passed (IEC 62304 Clause 5.7)', value: 'qa_verification' },
+                        peer_review: { label: 'Independent peer review', value: 'peer_review' },
+                        qa_verification: { label: 'QA verification', value: 'qa_verification' },
                       };
                       setSignoffType(opts[c.id] || opts.peer_review);
                       setSignoffModalOpen(true);
@@ -353,56 +360,20 @@ const App = () => {
       {/* Controls Matrix */}
       <DynamicTable head={head} rows={rows} isRankable={false} />
 
-      {/* Linked SOPs & Teamwork Graph Recommendations */}
+      {/* Linked procedures */}
       <Box xcss={cardStyle}>
-        <Stack space="space.150">
-          <Inline spread="space-between" alignBlock="center">
-            <Heading as="h4">Governing Procedures &amp; Teamwork Graph Context</Heading>
-            <Lozenge appearance={audit.teamworkGraph?.status === 'connected' ? 'inprogress' : 'default'}>
-              TWG: {audit.teamworkGraph?.status || 'active'}
-            </Lozenge>
-          </Inline>
+        <Stack space="space.100">
+          <Heading as="h4">Approved procedures linked</Heading>
           {audit.linkedSops?.length > 0 ? (
-            <Stack space="space.075">
-              {audit.linkedSops.map((sop, idx) => (
-                <Inline key={idx} space="space.100" alignBlock="center">
-                  <Tag text={sop.source} color="green" />
-                  {sop.url ? (
-                    <Link href={sop.url} openNewTab>{sop.title}</Link>
-                  ) : (
-                    <Text>{sop.title}</Text>
-                  )}
-                </Inline>
-              ))}
-            </Stack>
+            audit.linkedSops.map((sop) => (
+              <Link key={sop.id} href={sop.url} openNewTab>{sop.title}</Link>
+            ))
           ) : (
-            <Text>No governing Confluence SOP linked to this issue yet.</Text>
+            <Text>None yet. Only Confluence pages on this site labelled “sop” or “approved-sop” count.</Text>
           )}
-
-          {audit.twgRecommendations?.length > 0 && (
-            <Stack space="space.075">
-              <Text><Strong>Teamwork Graph Suggested SOPs (1-click attach):</Strong></Text>
-              {audit.twgRecommendations.slice(0, 3).map((rec, idx) => (
-                <Inline key={idx} spread="space-between" alignBlock="center">
-                  <Text>{rec.title}</Text>
-                  <Button
-                    appearance="subtle"
-                    spacing="compact"
-                    onClick={() => handleLinkSop(rec)}
-                    isDisabled={busy}
-                  >
-                    Attach SOP
-                  </Button>
-                </Inline>
-              ))}
-            </Stack>
+          {audit.unverifiedMentions?.length > 0 && (
+            <Text>Attachments (for reviewers, not counted as sign-off): {audit.unverifiedMentions.join(', ')}</Text>
           )}
-
-          <TagGroup>
-            <Tag text="IEC 62304 (4.3, 5.5, 5.7, 6.2, 8.2)" color="purple" />
-            <Tag text="ISO/IEC 27001:2022" color="teal" />
-            <Tag text="SOC 2 Type II CC8.1" color="green" />
-          </TagGroup>
         </Stack>
       </Box>
 
@@ -429,7 +400,7 @@ const App = () => {
                 {sopLoading ? (
                   <Spinner size="medium" />
                 ) : sopResults.length === 0 ? (
-                  <Text>No matching Confluence SOP pages found. Try searching for "SOP" or leave blank.</Text>
+                  <Text>No matching Confluence SOP pages found. Only pages labelled “sop” or “approved-sop” are listed.</Text>
                 ) : (
                   <Stack space="space.100">
                     {sopResults.map((p) => (
@@ -458,17 +429,18 @@ const App = () => {
         {signoffModalOpen && (
           <Modal onClose={() => setSignoffModalOpen(false)}>
             <ModalHeader>
-              <ModalTitle>Record Structured Regulatory Sign-off</ModalTitle>
+              <ModalTitle>Record sign-off</ModalTitle>
             </ModalHeader>
             <ModalBody>
               <Stack space="space.150">
+                <Text>You are signing the change as it reads now. Editing its summary or description later voids the signature.</Text>
                 <Select
                   label="Evidence Control Type"
                   value={signoffType}
                   onChange={(val) => setSignoffType(val)}
                   options={[
-                    { label: 'Peer Review Approved (SOC 2 CC8.1 / SoD)', value: 'peer_review' },
-                    { label: 'QA Verification Passed (IEC 62304 Clause 5.7)', value: 'qa_verification' },
+                    { label: 'Independent peer review', value: 'peer_review' },
+                    { label: 'QA verification', value: 'qa_verification' },
                     { label: 'Risk & Safety Classification (IEC 62304 Clause 4.3)', value: 'risk_classification' },
                   ]}
                 />
@@ -484,8 +456,27 @@ const App = () => {
                     ]}
                   />
                 )}
+                {signoffType?.value !== 'risk_classification' && (
+                  <Select
+                    label="Verdict"
+                    value={verdictOpt}
+                    onChange={(val) => setVerdictOpt(val)}
+                    options={[
+                      { label: 'Pass', value: 'PASS' },
+                      { label: 'Fail (revokes any earlier pass)', value: 'FAIL' },
+                    ]}
+                  />
+                )}
+                {signoffType?.value === 'qa_verification' && (
+                  <Textfield
+                    name="evidenceRef"
+                    label="Test report or test run (required to pass)"
+                    value={evidenceRef}
+                    onChange={(e) => setEvidenceRef(e.target.value)}
+                  />
+                )}
                 <TextArea
-                  label="Objective Evidence / Test Report Reference (min 10 chars)"
+                  label="Evidence note (at least 10 characters)"
                   placeholder="e.g., HIL boundary suite #491 passed 120/120 cases; max latency 138ms."
                   value={signoffNote}
                   onChange={(e) => setSignoffNote(e.target.value)}
@@ -495,7 +486,7 @@ const App = () => {
             <ModalFooter>
               <Button appearance="subtle" onClick={() => setSignoffModalOpen(false)}>Cancel</Button>
               <Button appearance="primary" onClick={handleRecordSignoff} isDisabled={busy}>
-                Save Structured Evidence
+                Sign
               </Button>
             </ModalFooter>
           </Modal>

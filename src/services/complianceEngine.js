@@ -1,43 +1,27 @@
 /**
- * AuditPulse Deterministic Regulatory Compliance Engine ($0 Forge LLM cost).
- * Evaluates Jira changes against:
- * - IEC 62304 (Medical Device Software Lifecycle — Clauses 4.3, 5.5, 5.7, 6.2, 8.2)
- * - ISO/IEC 27001:2022 (Annex A.8.25 Secure Development, A.8.32 Change Management)
- * - SOC 2 Type II (Trust Services Criteria CC8.1 Change Authorization & Segregation of Duties)
+ * AuditPulse compliance engine — deterministic, pure, no LLM.
+ *
+ * One rule governs the whole file: a control passes only on *structured, attributable evidence*.
+ * Free-text comments, file names and sub-task titles never pass a control, because anyone can
+ * write "QA passed". They are surfaced to reviewers as unverified mentions only.
+ *
+ * Evidence sources that count:
+ *   - sign-off records written by the app to Forge storage (approver accountId, verdict, time,
+ *     and a fingerprint of the change that was reviewed);
+ *   - Confluence pages linked to the issue, on the same site, carrying an approved-SOP label.
  */
+import { createHash } from 'node:crypto';
 
 export const FRAMEWORKS = {
-  IEC_62304: {
-    id: 'IEC_62304',
-    name: 'IEC 62304',
-    fullName: 'IEC 62304 Medical Device Software Lifecycle',
-    clause: 'Clauses 4.3, 5.5, 5.7, 6.2, 8.2',
-  },
-  ISO_27001: {
-    id: 'ISO_27001',
-    name: 'ISO 27001',
-    fullName: 'ISO/IEC 27001:2022 Information Security',
-    clause: 'Annex A.8.25 & A.8.32',
-  },
-  SOC2_CC8: {
-    id: 'SOC2_CC8',
-    name: 'SOC 2 CC8.1',
-    fullName: 'SOC 2 Type II Change Management',
-    clause: 'Trust Services Criteria CC8.1',
-  },
+  IEC_62304: { id: 'IEC_62304', name: 'IEC 62304', fullName: 'IEC 62304 Medical Device Software Lifecycle' },
+  ISO_27001: { id: 'ISO_27001', name: 'ISO 27001', fullName: 'ISO/IEC 27001:2022 Information Security' },
+  SOC2_CC8: { id: 'SOC2_CC8', name: 'SOC 2 CC8.1', fullName: 'SOC 2 Change Management' },
 };
 
-const ZERO_FAIL_RE = /\b(?:0|zero|no)\s+(?:failed|failures?|errors?|defects?|criticals?|highs?)\b/gi;
+export const SOP_LABELS = ['sop', 'approved-sop'];
+export const SAFETY_CLASSES = ['CLASS A', 'CLASS B', 'CLASS C'];
+export const MIN_JUSTIFICATION_CHARS = 60;
 
-const NEGATION_RE =
-  /\b(did\s+not\s+pass|not\s+passed|not\s+verified|not\s+approved|failed|failing|failures?|missing|pending|requested|todo|needs?\s+(?:peer\s*review|qa|verification|sop|review)|without\s+(?:qa|review|verification)|unverified|rejected|incomplete|unresolved)\b/i;
-
-const SOP_TITLE_RE =
-  /\b(sop[-_][a-z]{2,5}[-_]\d{2,4}|standard\s+operating\s+procedure|change\s+management\s+policy|verification\s*(?:&|and)\s*validation\s*protocol|release\s+gate\s+checklist)\b/i;
-
-/**
- * Safely extracts plain text from Jira ADF (Atlassian Document Format) or string.
- */
 export function extractAdfText(node) {
   if (!node) return '';
   if (typeof node === 'string') return node;
@@ -48,372 +32,241 @@ export function extractAdfText(node) {
   return out.replace(/\s+/g, ' ').trim();
 }
 
-const CLASS_RANK = { 'CLASS A': 1, 'CLASS B': 2, 'CLASS C': 3 };
+/** Fingerprint of what a reviewer actually approved: summary + description. */
+export function changeFingerprint(issue) {
+  const f = issue?.fields || {};
+  const text = `${f.summary || ''}\n${extractAdfText(f.description)}`;
+  return createHash('sha256').update(text).digest('hex').slice(0, 16);
+}
+
+const rank = (cls) => SAFETY_CLASSES.indexOf(cls) + 1;
+const latest = (records, type) => records.filter((r) => r.type === type).at(-1) || null;
+const day = (iso) => String(iso || '').slice(0, 10);
 
 /**
- * Detects explicit IEC 62304 safety class (Class A, B, or C) from text, labels, or structured sign-offs.
- * Monotonic safety rule: structured sign-offs may elevate or set a class, but NEVER downgrade an existing Class C/B label.
+ * Safety class: the highest class ever recorded or labelled wins, unless a later record was
+ * explicitly approved as a downgrade by a project administrator.
  */
-export function detectSafetyClass(combinedText, labels = [], signoffs = []) {
-  const candidates = [];
-  const structuredRisk = [...signoffs].reverse().find((s) => s.type === 'risk_classification' && s.safetyClass);
-  if (structuredRisk?.safetyClass) {
-    const norm = structuredRisk.safetyClass.toUpperCase().trim();
-    if (CLASS_RANK[norm]) candidates.push(norm);
+export function resolveSafetyClass(signoffs = [], labels = []) {
+  let current = null;
+  for (const r of signoffs) {
+    if (r.type !== 'risk_classification' || !rank(r.safetyClass)) continue;
+    if (rank(r.safetyClass) >= rank(current) || r.downgradeApproved === true) current = r.safetyClass;
   }
+  const downgraded = signoffs.some((r) => r.downgradeApproved === true);
+  if (!downgraded) {
+    for (const l of labels) {
+      const m = String(l).toLowerCase().match(/^class-([abc])$/);
+      if (m && rank(`CLASS ${m[1].toUpperCase()}`) > rank(current)) current = `CLASS ${m[1].toUpperCase()}`;
+    }
+  }
+  return current;
+}
 
-  const lowerLabels = labels.map((l) => String(l).toLowerCase());
-  if (lowerLabels.includes('class-c')) candidates.push('CLASS C');
-  if (lowerLabels.includes('class-b')) candidates.push('CLASS B');
-  if (lowerLabels.includes('class-a')) candidates.push('CLASS A');
+/** Checks the latest record of a type. A newer FAIL always revokes an older PASS. */
+function reviewState(record, fingerprint) {
+  if (!record) return { ok: false, reason: 'none' };
+  if (record.verdict !== 'PASS') return { ok: false, reason: 'failed' };
+  if (!record.approverId) return { ok: false, reason: 'anonymous' };
+  if (record.fingerprint !== fingerprint) return { ok: false, reason: 'stale' };
+  return { ok: true, reason: 'ok' };
+}
 
-  // Strict prose match: requires "safety class C", "risk class B", "IEC 62304 Class C" (never matches "base class a bit")
-  const m = combinedText.match(/\b(?:safety|risk|iec\s*62304)\s+class\s*[:\-]?\s*([abc])\b/i);
-  if (m) candidates.push(`CLASS ${m[1].toUpperCase()}`);
-
-  if (candidates.length === 0) return null;
-  return candidates.sort((a, b) => CLASS_RANK[b] - CLASS_RANK[a])[0];
+function reviewEvidence(label, record, state) {
+  switch (state.reason) {
+    case 'failed':
+      return `${label} FAILED by ${record.approverName} (${day(record.timestamp)}): "${record.note}"`;
+    case 'stale':
+      return `${label} by ${record.approverName} (${day(record.timestamp)}) is void: the summary or description changed after it was signed.`;
+    case 'anonymous':
+      return `${label} record has no identified approver.`;
+    case 'ok':
+      return `${label} by ${record.approverName} (${day(record.timestamp)}): "${record.note}"`;
+    default:
+      return `No signed ${label.toLowerCase()} on record.`;
+  }
 }
 
 /**
- * Checks whether a comment is a genuine positive approval/verification (never negated/pending).
- * Strips explicit zero-failure phrases ("0 failed", "no failures") before negation screening.
+ * @param issue        Jira issue (REST v3 shape)
+ * @param signoffs     chronological sign-off records from Forge storage
+ * @param linkedPages  Confluence pages linked to the issue, resolved on this site: {id,title,url,labels}
+ * @param relatedPages Teamwork Graph candidates — shown as suggestions, never scored
+ * @param threshold    minimum score for AUDIT_READY on non-Class-C changes (85–100)
  */
-function isPositiveMatch(text, positiveRe) {
-  if (!text || !positiveRe.test(text)) return false;
-  const sanitized = text.replace(ZERO_FAIL_RE, '');
-  if (NEGATION_RE.test(sanitized)) return false;
-  return true;
-}
-
-/**
- * Evaluates a single Jira issue + remote links + structured KVS sign-offs + Teamwork Graph context.
- */
-export function evaluateIssue({ issue, remoteLinks = [], signoffs = [], teamworkGraph = null }) {
-  const key = issue?.key || 'UNKNOWN';
+export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedPages = [], threshold = 85 }) {
   const fields = issue?.fields || {};
-  const summary = fields.summary || '';
-  const descriptionText = extractAdfText(fields.description);
+  const description = extractAdfText(fields.description);
   const labels = (fields.labels || []).map((l) => String(l).toLowerCase());
-  const statusName = fields.status?.name || 'Unknown';
-  const priorityName = fields.priority?.name || 'Medium';
   const assigneeId = fields.assignee?.accountId || null;
-  const assigneeName = fields.assignee?.displayName || 'Unassigned';
-
-  const comments = (fields.comment?.comments || []).map((c) => ({
-    id: c.id,
-    authorId: c.author?.accountId || null,
-    author: c.author?.displayName || 'Team Member',
-    created: c.created,
-    text: extractAdfText(c.body),
-  }));
-
-  const subtasks = (fields.subtasks || []).map((st) => ({
-    key: st.key,
-    summary: st.fields?.summary || '',
-    status: st.fields?.status?.name || '',
-  }));
-
-  const attachments = (fields.attachment || []).filter((a) =>
-    /(?:^|[-_.\s/])(?:test[-_]?report|qa[-_]?report|qa[-_]?evidence|verification|validation|hil[-_]?report|junit|pytest|coverage[-_]?report|sbom|pentest|security[-_]?scan|audit[-_]?report)(?:$|[-_.\s])/i.test(
-      a?.filename || ''
-    )
-  );
-
-  const combinedText = `${summary}\n${descriptionText}\n${labels.join(' ')}`;
-  const safetyClass = detectSafetyClass(combinedText, labels, signoffs);
+  const fingerprint = changeFingerprint(issue);
+  const safetyClass = resolveSafetyClass(signoffs, labels);
   const isClassC = safetyClass === 'CLASS C';
 
-  // 1. Change Justification & Scope (15 pts)
-  const hasJustification = descriptionText.length >= 60;
-  const justificationEvidence = hasJustification
-    ? `Documented change rationale (${descriptionText.length} chars) in issue description.`
-    : 'Description is too brief (<60 chars) to satisfy formal change rationale.';
+  const hasJustification = description.length >= MIN_JUSTIFICATION_CHARS;
 
-  // 2. Risk & Safety Classification (20 pts)
-  const riskRefMatch = combinedText.match(/\b(haz-\d+|sec-\d+|aud-\d+|iso\s*14971)\b/i);
-  const structuredRisk = [...signoffs].reverse().find((s) => s.type === 'risk_classification' && s.verdict === 'PASS');
-  const hasRiskClass = Boolean(safetyClass || riskRefMatch || structuredRisk);
-  const riskEvidence = structuredRisk
-    ? `${structuredRisk.safetyClass || 'Risk Assessed'} recorded by ${structuredRisk.approverName} (${structuredRisk.timestamp.slice(0, 10)}): "${structuredRisk.note}"`
-    : safetyClass
-    ? `Safety classification identified: ${safetyClass}${riskRefMatch ? ` (${riskRefMatch[0].toUpperCase()})` : ''}.`
-    : riskRefMatch
-    ? `Hazard/risk reference identified: ${riskRefMatch[0].toUpperCase()}.`
-    : 'No safety class (Class A/B/C) or hazard/risk reference (HAZ-/SEC-/AUD-) found.';
+  const risk = latest(signoffs, 'risk_classification');
+  const riskState = reviewState(risk, fingerprint);
 
-  // 3. Confluence SOP / Procedure Linkage (25 pts)
-  // Strict rule: ONLY issue-specific remote links to governing SOPs count (never generic viewer pages or Evidence Packs!).
-  const linkedSops = [];
-  for (const rl of remoteLinks) {
-    const url = rl?.object?.url || '';
-    const title = rl?.object?.title || url;
-    if (/auditpulse\s+evidence\s+pack/i.test(title)) continue;
-    const isConfluenceSop =
-      (url.includes('/wiki/') && SOP_TITLE_RE.test(title)) ||
-      (url.includes('/wiki/') && title.includes('(AuditPulse SOP)'));
-    if (isConfluenceSop) {
-      linkedSops.push({ title, url, source: 'Jira Remote Link' });
-    }
-  }
+  const sops = linkedPages.filter((p) => (p.labels || []).some((l) => SOP_LABELS.includes(String(l).toLowerCase())));
 
-  // Teamwork Graph: only match pages explicitly referenced by SOP ID in the issue text/links,
-  // and keep remaining TWG pages as "Recommended Procedures" without inflating the score!
-  const mentionedSopIds = (combinedText.match(/\bSOP-[A-Z]{2,4}-\d{2,4}\b/gi) || []).map((s) => s.toUpperCase());
-  const twgRecommendations = [];
-  if (teamworkGraph?.relatedPages?.length) {
-    for (const p of teamworkGraph.relatedPages) {
-      if (!p?.title || /auditpulse\s+evidence\s+pack/i.test(p.title)) continue;
-      const matchesMentionedSop = mentionedSopIds.some((id) => p.title.toUpperCase().includes(id));
-      if (matchesMentionedSop && !linkedSops.some((s) => s.title === p.title)) {
-        linkedSops.push({ title: p.title, url: p.url || '', source: 'Teamwork Graph Match' });
-      } else if (SOP_TITLE_RE.test(p.title) && !linkedSops.some((s) => s.title === p.title)) {
-        twgRecommendations.push({ title: p.title, url: p.url || '', source: 'Teamwork Graph' });
-      }
-    }
-  }
-
-  const hasSopLink = linkedSops.length > 0;
-  const sopEvidence = hasSopLink
-    ? `Linked to ${linkedSops.length} governing procedure(s): ${linkedSops.map((s) => s.title).join(', ')}.`
-    : twgRecommendations.length > 0
-    ? `No SOP linked yet. Teamwork Graph found ${twgRecommendations.length} candidate SOP(s) in Confluence.`
-    : 'No governing Confluence SOP linked to this issue.';
-
-  // 4. Independent Peer Review Sign-off (20 pts) — enforces Segregation of Duties!
-  const structuredPeer = [...signoffs].reverse().find((s) => s.type === 'peer_review' && s.verdict === 'PASS');
-  const peerPositiveRe = /\b(peer\s*review\s*(?:approved|passed|completed|signed\s*off)|code\s*review\s*(?:approved|passed|completed)|security\s*architecture\s*review\s*(?:approved|signed\s*off)|approved\s+by\s+[a-z])/i;
-  const matchingPeerComments = comments.filter((c) => isPositiveMatch(c.text, peerPositiveRe));
-  const independentPeerComment = matchingPeerComments.find(
-    (c) => !(assigneeId && c.authorId && assigneeId === c.authorId)
-  );
-  const selfPeerComment = !independentPeerComment
-    ? matchingPeerComments.find((c) => assigneeId && c.authorId && assigneeId === c.authorId)
-    : null;
-  const peerSubtaskDone = subtasks.find(
-    (st) =>
-      /(peer\s*review|code\s*review)/i.test(st.summary) &&
-      /(done|approved|closed|resolved)/i.test(st.status)
-  );
-
+  // Peer review and QA must come from someone other than the assignee (segregation of duties).
   let sodViolation = false;
-  let hasPeerReview = false;
-  let peerEvidence = 'No independent peer review approval recorded.';
-
-  if (structuredPeer) {
-    if (assigneeId && structuredPeer.approverId && assigneeId === structuredPeer.approverId) {
-      sodViolation = true;
-      hasPeerReview = false;
-      peerEvidence = `Segregation of Duties violation: assignee (${structuredPeer.approverName}) cannot self-approve peer review (SOC 2 CC8.1).`;
-    } else {
-      hasPeerReview = true;
-      peerEvidence = `Independent peer review by ${structuredPeer.approverName} (${structuredPeer.timestamp.slice(0, 10)}): "${structuredPeer.note}"`;
+  const independent = (record, state, label) => {
+    if (!state.ok) return { passed: false, evidence: reviewEvidence(label, record, state) };
+    if (!assigneeId) {
+      return { passed: false, evidence: `${label} signed, but the issue has no assignee so independence cannot be shown.` };
     }
-  } else if (independentPeerComment) {
-    hasPeerReview = true;
-    peerEvidence = `Independent review signed off by ${independentPeerComment.author}: "${independentPeerComment.text.slice(0, 95)}"`;
-  } else if (selfPeerComment) {
-    sodViolation = true;
-    hasPeerReview = false;
-    peerEvidence = `Segregation of Duties violation: assignee (${selfPeerComment.author}) cannot self-approve peer review via comment (SOC 2 CC8.1).`;
-  } else if (peerSubtaskDone) {
-    hasPeerReview = true;
-    peerEvidence = `Completed review sub-task ${peerSubtaskDone.key}.`;
+    if (record.approverId === assigneeId) {
+      sodViolation = true;
+      return { passed: false, sod: true, evidence: `Segregation of duties: ${record.approverName} is the assignee and cannot approve their own change.` };
+    }
+    return { passed: true, evidence: reviewEvidence(label, record, state) };
+  };
+
+  const peer = latest(signoffs, 'peer_review');
+  const peerResult = independent(peer, reviewState(peer, fingerprint), 'Peer review');
+
+  const qa = latest(signoffs, 'qa_verification');
+  let qaResult = independent(qa, reviewState(qa, fingerprint), 'QA verification');
+  if (qaResult.passed && !String(qa.evidenceRef || '').trim()) {
+    qaResult = { passed: false, evidence: 'QA sign-off does not name a test report or run.' };
   }
-
-  // 5. QA Verification & Test Evidence (20 pts) — rejects negated/failed phrases!
-  const structuredQa = [...signoffs].reverse().find((s) => s.type === 'qa_verification' && s.verdict === 'PASS');
-  const qaPositiveRe = /\b(qa\s*verification\s*(?:passed|complete|approved)|verification\s*passed|test\s*suite\s*(?:passed|executed|green)|penetration\s*scan.*0\s*high|stress\s*tests?\s*confirmed|qa\s*sign-off\s*complete)\b/i;
-  const qaComment = comments.find((c) => isPositiveMatch(c.text, qaPositiveRe));
-  const qaSubtaskDone = subtasks.find(
-    (st) =>
-      /(qa|verification|validation|test\s*evidence)/i.test(st.summary) &&
-      /(done|approved|closed|resolved|passed)/i.test(st.status)
-  );
-
-  const hasQaEvidence = Boolean(structuredQa || qaComment || qaSubtaskDone || attachments.length > 0);
-  const qaEvidence = structuredQa
-    ? `QA verified by ${structuredQa.approverName} (${structuredQa.timestamp.slice(0, 10)}): "${structuredQa.note}"`
-    : qaComment
-    ? `Verified by ${qaComment.author}: "${qaComment.text.slice(0, 95)}"`
-    : qaSubtaskDone
-    ? `Completed QA sub-task ${qaSubtaskDone.key}.`
-    : attachments.length > 0
-    ? `${attachments.length} verification evidence attachment(s): ${attachments.map((a) => a.filename).join(', ')}.`
-    : 'Missing objective QA verification test results or sign-off evidence.';
+  if (qaResult.passed && isClassC && peerResult.passed && qa.approverId === peer.approverId) {
+    qaResult = { passed: false, evidence: 'Class C requires two different people: peer review and QA were signed by the same person.' };
+  }
+  if (qaResult.passed) qaResult.evidence += ` [evidence: ${qa.evidenceRef}]`;
 
   const controls = [
     {
       id: 'change_justification',
-      name: 'Change Justification & Scope',
-      standard: 'SOC 2 CC8.1 / ISO 27001 A.8.32',
+      name: 'Change Justification',
+      standard: 'SOC 2 CC8.1 · ISO 27001 A.8.32',
       frameworks: ['SOC2_CC8', 'ISO_27001'],
       weight: 15,
       passed: hasJustification,
-      evidence: justificationEvidence,
-      remediationType: 'subtask',
+      evidence: hasJustification
+        ? `Description records the rationale (${description.length} characters).`
+        : `Description is shorter than ${MIN_JUSTIFICATION_CHARS} characters.`,
+      remediationType: 'edit',
     },
     {
       id: 'risk_classification',
       name: 'Risk & Safety Classification',
-      standard: 'IEC 62304 Clause 4.3 / ISO 14971',
+      standard: 'IEC 62304 cl. 4.3 · ISO 14971',
       frameworks: ['IEC_62304'],
       weight: 20,
-      passed: hasRiskClass,
-      evidence: riskEvidence,
+      passed: riskState.ok,
+      evidence: riskState.ok
+        ? `${safetyClass} — ${reviewEvidence('Classification', risk, riskState)}`
+        : reviewEvidence('Classification', risk, riskState),
       remediationType: 'signoff',
     },
     {
       id: 'sop_linkage',
-      name: 'Confluence SOP / Policy Linkage',
-      standard: 'IEC 62304 Clauses 6.2 & 8.2 / ISO 27001 A.8.32',
+      name: 'Approved Procedure Linked',
+      standard: 'IEC 62304 cl. 5.1 & 8.2 · ISO 27001 A.8.32',
       frameworks: ['IEC_62304', 'ISO_27001', 'SOC2_CC8'],
       weight: 25,
-      passed: hasSopLink,
-      evidence: sopEvidence,
+      passed: sops.length > 0,
+      evidence: sops.length
+        ? `Linked: ${sops.map((s) => s.title).join(', ')}.`
+        : linkedPages.length
+          ? `${linkedPages.length} linked page(s), none labelled "${SOP_LABELS.join('" or "')}".`
+          : 'No approved Confluence procedure linked to this issue.',
       remediationType: 'sop',
     },
     {
       id: 'peer_review',
-      name: 'Independent Peer Review Sign-off',
-      standard: 'SOC 2 CC8.1 (SoD) / ISO 27001 A.8.25',
+      name: 'Independent Peer Review',
+      standard: 'SOC 2 CC8.1 · ISO 27001 A.8.25',
       frameworks: ['SOC2_CC8', 'ISO_27001'],
       weight: 20,
-      passed: hasPeerReview,
-      sodViolation,
-      evidence: peerEvidence,
+      passed: peerResult.passed,
+      sodViolation: Boolean(peerResult.sod),
+      evidence: peerResult.evidence,
       remediationType: 'signoff',
     },
     {
       id: 'qa_verification',
-      name: 'QA Verification & Test Evidence',
-      standard: 'IEC 62304 Clauses 5.5 & 5.7 / SOC 2 CC8.1',
+      name: 'QA Verification',
+      standard: 'IEC 62304 cl. 5.5–5.7 · SOC 2 CC8.1',
       frameworks: ['IEC_62304', 'SOC2_CC8'],
       weight: 20,
-      passed: hasQaEvidence,
-      evidence: qaEvidence,
+      passed: qaResult.passed,
+      sodViolation: Boolean(qaResult.sod),
+      evidence: qaResult.evidence,
       remediationType: 'signoff',
     },
   ];
 
-  const score = controls.reduce((acc, c) => acc + (c.passed ? c.weight : 0), 0);
-  // Strict Class C rule: any Class C medical-device change with missing controls cannot be AUDIT_READY
-  const grade =
-    score >= 85 && (!isClassC || score === 100)
-      ? 'AUDIT_READY'
-      : score >= 60 && !sodViolation
-      ? 'NEEDS_EVIDENCE'
-      : 'BLOCKED';
-  const missingControls = controls.filter((c) => !c.passed);
+  const score = controls.reduce((a, c) => a + (c.passed ? c.weight : 0), 0);
+  const rejected = [peer, qa].some((r) => r && r.verdict !== 'PASS');
+  const ready = !sodViolation && !rejected && (isClassC ? score === 100 : score >= threshold);
+  const grade = ready ? 'AUDIT_READY' : sodViolation || rejected || score < 60 ? 'BLOCKED' : 'NEEDS_EVIDENCE';
 
   const frameworkScores = {};
-  for (const fwKey of Object.keys(FRAMEWORKS)) {
-    const fwControls = controls.filter((c) => c.frameworks.includes(fwKey));
-    const totalW = fwControls.reduce((a, c) => a + c.weight, 0) || 1;
-    const passW = fwControls.reduce((a, c) => a + (c.passed ? c.weight : 0), 0);
-    frameworkScores[fwKey] = Math.round((passW / totalW) * 100);
+  for (const key of Object.keys(FRAMEWORKS)) {
+    const own = controls.filter((c) => c.frameworks.includes(key));
+    frameworkScores[key] = Math.round(
+      (own.reduce((a, c) => a + (c.passed ? c.weight : 0), 0) / own.reduce((a, c) => a + c.weight, 0)) * 100
+    );
   }
 
+  const unverifiedMentions = (fields.attachment || []).map((a) => a.filename).filter(Boolean);
+
   return {
-    issueKey: key,
-    summary,
-    status: statusName,
-    priority: priorityName,
-    assignee: assigneeName,
+    issueKey: issue?.key || 'UNKNOWN',
+    summary: fields.summary || '',
+    status: fields.status?.name || 'Unknown',
+    priority: fields.priority?.name || 'Medium',
+    assignee: fields.assignee?.displayName || 'Unassigned',
     assigneeId,
     safetyClass: safetyClass || 'UNCLASSIFIED',
     isClassC,
-    labels,
+    fingerprint,
     score,
     grade,
     controls,
-    missingControls,
-    linkedSops,
-    twgRecommendations,
-    subtasks,
+    missingControls: controls.filter((c) => !c.passed),
+    linkedSops: sops.map((s) => ({ id: s.id, title: s.title, url: s.url })),
+    suggestedPages: relatedPages.filter((p) => !linkedPages.some((l) => String(l.id) === String(p.id))),
+    unverifiedMentions,
     signoffs,
     frameworkScores,
-    teamworkGraph: teamworkGraph || { status: 'unavailable', relatedPages: [], relatedIssues: [] },
     evaluatedAt: new Date().toISOString(),
   };
 }
 
-/**
- * Aggregates project-wide audit readiness across evaluated issues.
- * Strict Release Gate:
- * 1) At least 1 issue scanned
- * 2) Average score >= releaseGateThreshold
- * 3) Zero BLOCKED issues
- * 4) Zero Class C issues with any missing control (score < 100)
- */
-export function aggregateProjectAudit(projectKey, issueAudits = [], releaseGateThreshold = 85) {
-  const total = issueAudits.length;
-  if (total === 0) {
-    return {
-      projectKey,
-      totalIssues: 0,
-      averageScore: 0,
-      readyCount: 0,
-      needsEvidenceCount: 0,
-      blockedCount: 0,
-      unverifiedClassCCount: 0,
-      totalMissingControls: 0,
-      uniqueSopCount: 0,
-      releaseGatePassed: false,
-      releaseGateReason: 'No auditable changes found in project.',
-      releaseGateThreshold,
-      frameworkAverages: { IEC_62304: 0, ISO_27001: 0, SOC2_CC8: 0 },
-      issues: [],
-      evaluatedAt: new Date().toISOString(),
-    };
-  }
-
-  const avgScore = Math.round(issueAudits.reduce((a, i) => a + i.score, 0) / total);
-  const readyCount = issueAudits.filter((i) => i.grade === 'AUDIT_READY').length;
-  const needsEvidenceCount = issueAudits.filter((i) => i.grade === 'NEEDS_EVIDENCE').length;
-  const blockedCount = issueAudits.filter((i) => i.grade === 'BLOCKED').length;
-  const unverifiedClassCCount = issueAudits.filter((i) => i.isClassC && i.score < 100).length;
-  const totalMissingControls = issueAudits.reduce((a, i) => a + i.missingControls.length, 0);
-
-  const uniqueSops = new Set();
-  for (const iss of issueAudits) {
-    for (const sop of iss.linkedSops || []) {
-      uniqueSops.add((sop.url || sop.title).toLowerCase());
-    }
-  }
-
+/** Release gate: every change in scope must be AUDIT_READY. Averages never hide a failing change. */
+export function aggregateProjectAudit(projectKey, audits = [], threshold = 85) {
+  const total = audits.length;
+  const count = (g) => audits.filter((a) => a.grade === g).length;
+  const notReady = audits.filter((a) => a.grade !== 'AUDIT_READY');
   const frameworkAverages = {};
-  for (const fwKey of Object.keys(FRAMEWORKS)) {
-    frameworkAverages[fwKey] = Math.round(
-      issueAudits.reduce((a, i) => a + (i.frameworkScores?.[fwKey] || 0), 0) / total
-    );
+  for (const key of Object.keys(FRAMEWORKS)) {
+    frameworkAverages[key] = total
+      ? Math.round(audits.reduce((a, i) => a + (i.frameworkScores?.[key] || 0), 0) / total)
+      : 0;
   }
-
-  const reasons = [];
-  if (blockedCount > 0) reasons.push(`${blockedCount} BLOCKED issue(s)`);
-  if (unverifiedClassCCount > 0) reasons.push(`${unverifiedClassCCount} Class C issue(s) missing mandatory controls`);
-  if (avgScore < releaseGateThreshold) reasons.push(`average score ${avgScore}% < ${releaseGateThreshold}% gate`);
-
-  const releaseGatePassed = reasons.length === 0;
-  const releaseGateReason = releaseGatePassed
-    ? `All ${total} changes meet the ${releaseGateThreshold}% gate with zero blockers and 100% Class C verification.`
-    : `Blocked by: ${reasons.join('; ')}.`;
-
   return {
     projectKey,
     totalIssues: total,
-    averageScore: avgScore,
-    readyCount,
-    needsEvidenceCount,
-    blockedCount,
-    unverifiedClassCCount,
-    totalMissingControls,
-    uniqueSopCount: uniqueSops.size,
-    releaseGatePassed,
-    releaseGateReason,
-    releaseGateThreshold,
+    averageScore: total ? Math.round(audits.reduce((a, i) => a + i.score, 0) / total) : 0,
+    readyCount: count('AUDIT_READY'),
+    needsEvidenceCount: count('NEEDS_EVIDENCE'),
+    blockedCount: count('BLOCKED'),
+    totalMissingControls: audits.reduce((a, i) => a + i.missingControls.length, 0),
+    uniqueSopCount: new Set(audits.flatMap((a) => a.linkedSops.map((s) => String(s.id)))).size,
+    releaseGatePassed: total > 0 && notReady.length === 0,
+    releaseGateReason: !total
+      ? 'No auditable changes found.'
+      : notReady.length
+        ? `${notReady.length} of ${total} changes are not audit ready: ${notReady.slice(0, 6).map((a) => a.issueKey).join(', ')}${notReady.length > 6 ? '…' : ''}.`
+        : `All ${total} changes are audit ready.`,
+    releaseGateThreshold: threshold,
     frameworkAverages,
-    issues: issueAudits,
+    issues: audits,
     evaluatedAt: new Date().toISOString(),
   };
 }

@@ -5,6 +5,7 @@ import {
   createRemediationTask,
   publishConfluenceAuditPack,
 } from './services/atlassianClient';
+export { validateReleaseTransition } from './validator';
 
 export { handler };
 
@@ -42,6 +43,7 @@ export const rovoEvaluateIssue = async (payload) => {
     score: result.score,
     grade: result.grade,
     frameworkScores: result.frameworkScores,
+    safetyClass: result.safetyClass,
     linkedSops: result.linkedSops,
     missingControls: result.missingControls.map((c) => ({
       name: c.name,
@@ -49,7 +51,7 @@ export const rovoEvaluateIssue = async (payload) => {
       weight: c.weight,
       reason: c.evidence,
     })),
-    teamworkGraphStatus: result.teamworkGraph?.status,
+    unverifiedAttachments: result.unverifiedMentions,
     evaluatedAt: result.evaluatedAt,
   };
 };
@@ -58,12 +60,14 @@ export const rovoEvaluateIssue = async (payload) => {
  * Rovo Agent & Atlassian MCP Tool 2: Evaluate an entire Jira project's release audit readiness.
  */
 export const rovoEvaluateProject = async (payload) => {
-  const projectKey = payload?.projectKey || payload?.context?.jira?.projectKey || 'MED';
+  const projectKey = payload?.projectKey || payload?.context?.jira?.projectKey;
+  if (!projectKey) return { error: 'Please specify a Jira project key.' };
   const summary = await auditProject(projectKey);
   return {
     projectKey: summary.projectKey,
     averageScore: summary.averageScore,
     releaseGatePassed: summary.releaseGatePassed,
+    releaseGateReason: summary.releaseGateReason,
     releaseGateThreshold: summary.releaseGateThreshold,
     counts: {
       total: summary.totalIssues,
@@ -72,7 +76,6 @@ export const rovoEvaluateProject = async (payload) => {
       blocked: summary.blockedCount,
     },
     frameworkAverages: summary.frameworkAverages,
-    teamworkGraphStatus: summary.teamworkGraphStatus,
     blockingIssues: summary.issues
       .filter((i) => i.grade !== 'AUDIT_READY')
       .map((i) => ({
@@ -80,7 +83,8 @@ export const rovoEvaluateProject = async (payload) => {
         summary: i.summary,
         score: i.score,
         grade: i.grade,
-        missingControls: i.missingControls.map((m) => m.name),
+        safetyClass: i.safetyClass,
+        missingControls: i.missingControls.map((m) => ({ name: m.name, reason: m.evidence })),
       })),
   };
 };
@@ -90,9 +94,9 @@ export const rovoEvaluateProject = async (payload) => {
  */
 export const rovoCreateRemediation = async (payload) => {
   const issueKey = payload?.issueKey;
-  const controlName = payload?.controlName || 'QA Verification & Test Evidence';
-  if (!issueKey) {
-    return { error: 'Missing required parameter: issueKey' };
+  const controlName = payload?.controlName;
+  if (!issueKey || !controlName) {
+    return { error: 'Both issueKey and controlName are required.' };
   }
   return createRemediationTask(issueKey, controlName);
 };
@@ -101,7 +105,8 @@ export const rovoCreateRemediation = async (payload) => {
  * Rovo Agent & Atlassian MCP Tool 4: Publish a Confluence Audit Evidence Pack page.
  */
 export const rovoGenerateAuditPack = async (payload) => {
-  const projectKey = payload?.projectKey || 'MED';
+  const projectKey = payload?.projectKey || payload?.context?.jira?.projectKey;
+  if (!projectKey) return { error: 'Please specify a Jira project key.' };
   const spaceKey = payload?.spaceKey || '';
   return publishConfluenceAuditPack(projectKey, spaceKey);
 };

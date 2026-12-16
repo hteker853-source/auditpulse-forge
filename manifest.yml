@@ -26,6 +26,12 @@ modules:
       title: AuditPulse Traceability Matrix
       description: Live regulatory compliance traceability matrix linking Jira changes, Confluence SOPs, and verification evidence.
 
+  jira:workflowValidator:
+    - key: auditpulse-release-gate
+      name: AuditPulse release gate
+      description: Blocks the transition until the change has signed, independent review and QA evidence and an approved procedure.
+      function: validateRelease
+
   trigger:
     - key: auditpulse-issue-trigger
       function: issueTriggerHandler
@@ -36,7 +42,7 @@ modules:
   rovo:agent:
     - key: auditpulse-compliance-agent
       name: AuditPulse Compliance Auditor
-      description: Evaluates Jira changes, Confluence SOPs, and Teamwork Graph links against IEC 62304, ISO 27001, and SOC 2 audit controls.
+      description: Checks Jira changes for signed evidence and approved Confluence procedures against IEC 62304, ISO 27001, and SOC 2 audit controls.
       prompt: ./src/rovo/prompt.md
       conversationStarters:
         - Is this release ready for an IEC 62304 and SOC 2 audit?
@@ -65,7 +71,7 @@ modules:
       name: Evaluate Project Audit Readiness
       function: rovoEvaluateProject
       actionVerb: GET
-      description: Scans all issues in a Jira project, traverses Teamwork Graph and Confluence SOP links, and returns overall release audit readiness metrics and blocking gaps.
+      description: Scans all changes in a Jira project against signed evidence and linked procedures, and returns overall release audit readiness metrics and blocking gaps.
       inputs:
         projectKey:
           title: Jira Project Key
@@ -117,6 +123,8 @@ modules:
         - generate-audit-pack
 
   function:
+    - key: validateRelease
+      handler: index.validateReleaseTransition
     - key: resolver
       handler: index.handler
     - key: issueTriggerHandler
@@ -150,9 +158,8 @@ permissions:
     - search:confluence
     - read:space:confluence
     - write:page:confluence
-    - read:graph:issue:jira
-    - read:graph:page:confluence
-    - read:graph:user:atlassian
+    - read:page:confluence
+    - read:label:confluence
 
 app:
   runtime:

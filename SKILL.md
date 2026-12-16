@@ -1,25 +1,22 @@
 ---
 name: auditpulse-compliance
-description: Regulatory compliance auditing and release readiness checks for Jira & Confluence via AuditPulse Atlassian MCP tools (IEC 62304, ISO/IEC 27001:2022, SOC 2 Type II).
+description: Release-evidence checks for Jira and Confluence through AuditPulse actions (IEC 62304, ISO/IEC 27001:2022, SOC 2 CC8.1). Use when asked whether a change or release is audit ready.
 ---
 
-# AuditPulse Compliance Skill (Atlassian MCP)
+# AuditPulse
 
-Use this skill when an engineer, QA lead, or compliance officer asks whether a Jira change or software release is ready for an **IEC 62304**, **ISO/IEC 27001:2022 (A.8.32)**, or **SOC 2 Type II (CC8.1)** audit.
+## Actions (Rovo agent and `rovo:mcp` server `auditpulse-mcp-server`)
 
-## Available MCP Tools (via `auditpulse-mcp-server`)
+| Action | Inputs | Effect |
+|---|---|---|
+| `evaluate-issue-compliance` | `issueKey` | Read only. Score, grade, safety class and the reason for each missing control. |
+| `evaluate-project-readiness` | `projectKey` | Read only. Release gate verdict and every change that is not ready. |
+| `create-evidence-subtask` | `issueKey`, `controlName` | Creates one remediation sub-task per gap (deduplicated). |
+| `generate-audit-pack` | `projectKey`, `spaceKey?` | Publishes a Confluence snapshot page with traceability matrix, sign-off ledger and SHA-256 digest. |
 
-1. **`evaluate-issue-compliance`** (`issueKey`)
-   - Audits a single Jira issue across 5 weighted controls (Change Justification, Risk & Safety Classification, Confluence SOP Linkage, Independent Peer Review, QA Verification).
-   - Returns exact readiness score (0–100), pass/fail grade, linked SOPs, and missing evidence items.
-2. **`evaluate-project-readiness`** (`projectKey`)
-   - Scans all issues in a Jira project, pulls Atlassian Teamwork Graph cross-product links, and evaluates the project Release Gate verdict.
-3. **`create-evidence-subtask`** (`issueKey`, `controlName`)
-   - Creates a blocking compliance remediation Task in Jira for a specific missing control.
-4. **`generate-audit-pack`** (`projectKey`, `spaceKey?`)
-   - Publishes an immutable, audit-ready Confluence Traceability Matrix page summarizing scores, linked SOPs, and gaps.
+No action can sign evidence. Sign-offs are made by signed-in people in the issue panel.
 
-## Recommended Workflow
-1. Call `evaluate-project-readiness` for the target project (e.g., `MED`).
-2. Highlight any `BLOCKED` or `NEEDS_EVIDENCE` issues with their exact missing regulatory controls and clauses.
-3. Offer to create remediation tasks via `create-evidence-subtask` or export the final Evidence Pack via `generate-audit-pack`.
+## Workflow
+1. Run `evaluate-project-readiness`.
+2. Report blockers with their reasons.
+3. Create sub-tasks or publish the pack only when the user asks.

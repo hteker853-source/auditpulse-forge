@@ -151,7 +151,7 @@ const ProjectDashboard = () => {
       <Box xcss={cardStyle}>
         <Inline space="space.150" alignBlock="center">
           <Spinner size="large" />
-          <Text>AuditPulse is scanning all project changes, Confluence SOPs, and Teamwork Graph links...</Text>
+          <Text>Scanning changes, signed evidence and linked procedures…</Text>
         </Inline>
       </Box>
     );
@@ -257,8 +257,8 @@ const ProjectDashboard = () => {
         appearance={summary.releaseGatePassed ? 'confirmation' : 'warning'}
         title={
           summary.releaseGatePassed
-            ? `RELEASE GATE PASSED — Ship with Confidence (${summary.averageScore}% >= ${summary.releaseGateThreshold}%)`
-            : `RELEASE GATE BLOCKED — ${summary.releaseGateReason}`
+            ? `Release gate passed: all ${summary.totalIssues} changes are audit ready`
+            : `Release gate blocked. ${summary.releaseGateReason}`
         }
       >
         <Text>
@@ -302,18 +302,17 @@ const ProjectDashboard = () => {
         </Box>
         <Box xcss={kpiStyle}>
           <Stack space="space.050">
-            <Text>Blocked / Unverified Class C</Text>
-            <Heading as="h2">{summary.blockedCount} / {summary.unverifiedClassCCount}</Heading>
-            <Lozenge appearance={summary.blockedCount > 0 || summary.unverifiedClassCCount > 0 ? 'removed' : 'success'}>
-              {summary.blockedCount > 0 || summary.unverifiedClassCCount > 0 ? 'Action Required' : 'Clear'}
+            <Text>Blocked changes</Text>
+            <Heading as="h2">{summary.blockedCount}</Heading>
+            <Lozenge appearance={summary.blockedCount > 0 ? 'removed' : 'success'}>
+              {summary.blockedCount > 0 ? 'Action Required' : 'Clear'}
             </Lozenge>
           </Stack>
         </Box>
         <Box xcss={kpiStyle}>
           <Stack space="space.050">
-            <Text>Unique Governing SOPs</Text>
+            <Text>Approved procedures in use</Text>
             <Heading as="h2">{summary.uniqueSopCount}</Heading>
-            <Lozenge appearance="inprogress">TWG: {summary.teamworkGraphStatus || 'active'}</Lozenge>
           </Stack>
         </Box>
       </Inline>
@@ -369,13 +368,13 @@ const ProjectDashboard = () => {
               <Heading as="h3">Release Gate Threshold (%)</Heading>
               <Text>
                 {isAdmin
-                  ? 'Project Admin access verified. Minimum threshold is enforced at 70–100%, plus mandatory 100% Class C control pass.'
+                  ? 'Project Admin access verified. Every change must reach this score to be audit ready. Class C changes always need 100.'
                   : 'Read-only: Only Jira Project Administrators can change the Release Gate threshold.'}
               </Text>
               <Inline space="space.150" alignBlock="end">
                 <Textfield
                   name="threshold"
-                  label="Minimum Average Score to Pass Gate (70–100)"
+                  label="Score each change needs (85–100)"
                   value={thresholdInput}
                   onChange={(e) => setThresholdInput(e.target.value)}
                   isDisabled={!isAdmin}

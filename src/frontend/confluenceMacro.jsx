@@ -14,6 +14,7 @@ import ForgeReconciler, {
   Text,
   Textfield,
   xcss,
+  useProductContext,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 
@@ -33,9 +34,9 @@ const gradeAppearance = (grade) => {
 };
 
 const MacroApp = () => {
-  const [projectKey, setProjectKey] = useState('MED');
+  const [projectKey, setProjectKey] = useState('');
   const [summary, setSummary] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const loadMatrix = useCallback(async (keyToLoad) => {
@@ -52,9 +53,14 @@ const MacroApp = () => {
     }
   }, []);
 
+  const context = useProductContext();
   useEffect(() => {
-    loadMatrix('MED');
-  }, [loadMatrix]);
+    const configured = context?.extension?.config?.projectKey;
+    if (configured) {
+      setProjectKey(configured);
+      loadMatrix(configured);
+    }
+  }, [context?.extension?.config?.projectKey, loadMatrix]);
 
   const head = {
     cells: [
@@ -83,7 +89,7 @@ const MacroApp = () => {
       },
       {
         key: 'sops',
-        content: <Text>{iss.linkedSops?.length ? iss.linkedSops.map((s) => s.title.split(':')[0]).join(', ') : 'None'}</Text>,
+        content: <Text>{iss.linkedSops?.length ? iss.linkedSops.map((s) => s.title).join(', ') : 'None'}</Text>,
       },
       {
         key: 'gaps',
@@ -135,7 +141,9 @@ const MacroApp = () => {
             <ProgressBar value={summary.averageScore / 100} appearance={summary.averageScore >= 85 ? 'success' : 'default'} />
             <DynamicTable head={head} rows={rows} />
           </Stack>
-        ) : null}
+        ) : (
+          <Text>Enter a Jira project key and press Refresh.</Text>
+        )}
       </Stack>
     </Box>
   );

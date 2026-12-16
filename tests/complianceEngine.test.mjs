@@ -1,219 +1,125 @@
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateIssue, aggregateProjectAudit } from '../src/services/complianceEngine.js';
+import { evaluateIssue, aggregateProjectAudit, changeFingerprint, resolveSafetyClass } from '../src/services/complianceEngine.js';
 
-function makeIssue(overrides = {}) {
-  return {
-    key: overrides.key || 'MED-1',
-    fields: {
-      summary: overrides.summary || 'Implement dual-channel occlusion pressure sensor watchdog',
-      description:
-        overrides.description ??
-        'Safety Class: Class C (IEC 62304 Clause 5.5). Risk Reference: HAZ-042 Occlusion Detection Latency. Automated HIL verification planned.',
-      labels: overrides.labels || ['iec-62304', 'class-c'],
-      status: { name: overrides.status || 'In Progress' },
-      priority: { name: 'High' },
-      assignee: overrides.assignee || { accountId: 'user-author', displayName: 'Dev Engineer' },
-      comment: { comments: overrides.comments || [] },
-      subtasks: overrides.subtasks || [],
-      attachment: overrides.attachment || [],
-    },
-  };
-}
-
-// 1. Fully compliant Class C issue scores 100 and AUDIT_READY
-const fullPass = evaluateIssue({
-  issue: makeIssue({
-    comments: [
-      { id: '1', author: { accountId: 'u2', displayName: 'Lead Eng' }, body: 'Peer Review Approved: failover timing verified.' },
-      { id: '2', author: { accountId: 'u3', displayName: 'QA Lead' }, body: 'QA Verification Passed: HIL suite 120/120 green.' },
-    ],
-  }),
-  remoteLinks: [{ object: { url: 'https://site.atlassian.net/wiki/spaces/MEDCOMP/pages/1', title: 'SOP-SW-014: Change Control' } }],
-});
-assert.equal(fullPass.score, 100);
-assert.equal(fullPass.grade, 'AUDIT_READY');
-assert.equal(fullPass.isClassC, true);
-
-// 2. Negated phrases MUST NOT pass QA or Peer Review!
-const negated = evaluateIssue({
-  issue: makeIssue({
-    key: 'MED-NEG',
-    comments: [
-      { id: '1', author: { displayName: 'Dev' }, body: 'Peer review requested — not approved yet.' },
-      { id: '2', author: { displayName: 'QA' }, body: 'QA verification failed on boundary test #4; test report missing.' },
-    ],
-  }),
-  remoteLinks: [],
-});
-assert.equal(negated.controls.find((c) => c.id === 'peer_review').passed, false);
-assert.equal(negated.controls.find((c) => c.id === 'qa_verification').passed, false);
-
-// 3. Generic /wiki/ link or AuditPulse Evidence Pack MUST NOT pass SOP linkage
-const fakeLinks = evaluateIssue({
-  issue: makeIssue({ key: 'MED-FAKE' }),
-  remoteLinks: [
-    { object: { url: 'https://site.atlassian.net/wiki/spaces/TEAM/pages/99', title: 'Team Lunch Notes' } },
-    { object: { url: 'https://site.atlassian.net/wiki/spaces/MEDCOMP/pages/100', title: 'AuditPulse Evidence Pack — MED' } },
-  ],
-});
-assert.equal(fakeLinks.controls.find((c) => c.id === 'sop_linkage').passed, false);
-
-// 4. Generic attachment (e.g., screenshot.png) MUST NOT pass QA verification
-const randomAttachment = evaluateIssue({
-  issue: makeIssue({ key: 'MED-ATT', attachment: [{ filename: 'ui-mockup.png' }] }),
-});
-assert.equal(randomAttachment.controls.find((c) => c.id === 'qa_verification').passed, false);
-
-// 5. Evidence attachment (e.g., QA-test-report.pdf) DOES pass QA verification
-const realAttachment = evaluateIssue({
-  issue: makeIssue({ key: 'MED-ATT2', attachment: [{ filename: 'QA-verification-report-v2.pdf' }] }),
-});
-assert.equal(realAttachment.controls.find((c) => c.id === 'qa_verification').passed, true);
-
-// 6. Segregation of Duties: assignee CANNOT self-approve structured peer review
-const selfApproved = evaluateIssue({
-  issue: makeIssue({ key: 'MED-SOD', assignee: { accountId: 'user-author', displayName: 'Dev Engineer' } }),
-  signoffs: [
-    {
-      type: 'peer_review',
-      verdict: 'PASS',
-      approverId: 'user-author',
-      approverName: 'Dev Engineer',
-      note: 'Looks good to me',
-      timestamp: '2026-12-16T20:00:00Z',
-    },
-  ],
-});
-assert.equal(selfApproved.controls.find((c) => c.id === 'peer_review').passed, false);
-assert.equal(selfApproved.controls.find((c) => c.id === 'peer_review').sodViolation, true);
-
-// 7. Independent reviewer structured sign-off PASSES peer review
-const independentReview = evaluateIssue({
-  issue: makeIssue({ key: 'MED-SOD-OK', assignee: { accountId: 'user-author', displayName: 'Dev Engineer' } }),
-  signoffs: [
-    {
-      type: 'peer_review',
-      verdict: 'PASS',
-      approverId: 'user-reviewer-2',
-      approverName: 'Principal Reviewer',
-      note: 'Independent static analysis verified',
-      timestamp: '2026-12-16T20:00:00Z',
-    },
-  ],
-});
-assert.equal(independentReview.controls.find((c) => c.id === 'peer_review').passed, true);
-
-// 8. Teamwork Graph MUST NOT inflate scores for unrelated issues
-const unrelatedTwg = evaluateIssue({
-  issue: makeIssue({ key: 'MED-TWG1', description: 'Short change description with no SOP reference mentioned at all in text.' }),
-  remoteLinks: [],
-  teamworkGraph: {
-    status: 'connected',
-    relatedPages: [{ id: '1', title: 'SOP-SW-014: Change Control', url: 'https://site/wiki/1' }],
-    relatedIssues: [],
+const issue = (over = {}) => ({
+  key: over.key || 'MED-1',
+  fields: {
+    summary: 'Dual-channel occlusion watchdog',
+    description: over.description ?? 'Replace the single pressure watchdog with a dual-channel design to close hazard HAZ-042.',
+    labels: over.labels || [],
+    assignee: over.assignee === undefined ? { accountId: 'author', displayName: 'Ada' } : over.assignee,
+    comment: { comments: over.comments || [] },
+    subtasks: over.subtasks || [],
+    attachment: over.attachment || [],
   },
 });
-assert.equal(unrelatedTwg.controls.find((c) => c.id === 'sop_linkage').passed, false);
-assert.equal(unrelatedTwg.twgRecommendations.length, 1);
 
-// 9. Teamwork Graph DOES match when issue explicitly references SOP-SW-014
-const matchedTwg = evaluateIssue({
-  issue: makeIssue({
-    key: 'MED-TWG2',
-    description: 'Safety Class: Class B change governed by SOP-SW-014 change control requirements and full testing.',
-  }),
-  remoteLinks: [],
-  teamworkGraph: {
-    status: 'connected',
-    relatedPages: [{ id: '1', title: 'SOP-SW-014: Change Control', url: 'https://site/wiki/1' }],
-    relatedIssues: [],
-  },
+const sign = (target, type, extra = {}) => ({
+  type,
+  verdict: 'PASS',
+  approverId: type === 'qa_verification' ? 'qa' : 'lead',
+  approverName: type === 'qa_verification' ? 'Quinn' : 'Lee',
+  note: 'Reviewed and accepted.',
+  evidenceRef: type === 'qa_verification' ? 'HIL run 491' : '',
+  safetyClass: type === 'risk_classification' ? 'CLASS C' : '',
+  timestamp: '2026-12-17T10:00:00Z',
+  fingerprint: changeFingerprint(target),
+  ...extra,
 });
-assert.equal(matchedTwg.controls.find((c) => c.id === 'sop_linkage').passed, true);
-assert.equal(matchedTwg.linkedSops[0].source, 'Teamwork Graph Match');
 
-// 10. Strict Class C Release Gate: Class C with score 80 (missing QA) MUST BLOCK release gate!
-const classCMissingQa = evaluateIssue({
-  issue: makeIssue({
-    key: 'MED-C80',
-    labels: ['class-c'],
-    comments: [{ id: '1', author: { displayName: 'Rev' }, body: 'Peer Review Approved by Principal.' }],
-  }),
-  remoteLinks: [{ object: { url: 'https://site.atlassian.net/wiki/spaces/MEDCOMP/pages/1', title: 'SOP-SW-014' } }],
+const sop = [{ id: '10', title: 'SOP-SW-014 Change Control', url: 'https://x.atlassian.net/wiki/10', labels: ['approved-sop'] }];
+const allSigned = (i) => [sign(i, 'risk_classification'), sign(i, 'peer_review'), sign(i, 'qa_verification')];
+const run = (i, over = {}) => evaluateIssue({ issue: i, signoffs: allSigned(i), linkedPages: sop, ...over });
+const control = (r, id) => r.controls.find((c) => c.id === id);
+
+test('fully evidenced Class C change is audit ready', () => {
+  const r = run(issue());
+  assert.equal(r.score, 100);
+  assert.equal(r.grade, 'AUDIT_READY');
 });
-assert.equal(classCMissingQa.score, 80);
-assert.equal(classCMissingQa.grade, 'NEEDS_EVIDENCE');
-const gateCheck = aggregateProjectAudit('MED', [fullPass, classCMissingQa], 85);
-assert.equal(gateCheck.averageScore, 90);
-assert.equal(gateCheck.releaseGatePassed, false);
-assert.equal(gateCheck.unverifiedClassCCount, 1);
 
-// 11. Unique SOP counting (same SOP linked on 2 issues counts as 1 unique SOP, not 2!)
-assert.equal(gateCheck.uniqueSopCount, 1);
-
-// 12. Adversarial SoD bypass via comment: assignee commenting "Peer review approved" MUST FAIL!
-const sodCommentBypass = evaluateIssue({
-  issue: makeIssue({
-    key: 'MED-SOD-C',
-    assignee: { accountId: 'acc-dev-1', displayName: 'Alice Dev' },
-    comments: [{ id: '1', author: { accountId: 'acc-dev-1', displayName: 'Alice Dev' }, body: 'Peer review approved by me.' }],
-  }),
+test('free text, attachments and sub-task titles never pass a control', () => {
+  const i = issue({
+    comments: ['Peer review approved', 'QA verification passed', 'This was never approved by security'].map((body) => ({ author: { accountId: 'x' }, body })),
+    attachment: [{ filename: 'QA-verification-report.pdf' }, { filename: 'verification-failed.log' }],
+    subtasks: [{ key: 'MED-9', fields: { summary: 'Peer review not done', status: { name: 'Done' } } }],
+  });
+  const r = evaluateIssue({ issue: i, linkedPages: sop });
+  assert.equal(control(r, 'peer_review').passed, false);
+  assert.equal(control(r, 'qa_verification').passed, false);
+  assert.equal(control(r, 'risk_classification').passed, false);
 });
-assert.equal(sodCommentBypass.controls.find((c) => c.id === 'peer_review').passed, false);
-assert.equal(sodCommentBypass.controls.find((c) => c.id === 'peer_review').sodViolation, true);
 
-// 13. Adversarial Class C downgrade: structured sign-off "Class A" MUST NOT downgrade existing class-c label!
-const classCDowngrade = evaluateIssue({
-  issue: makeIssue({ key: 'MED-DOWN', labels: ['class-c'] }),
-  signoffs: [{ type: 'risk_classification', verdict: 'PASS', safetyClass: 'CLASS A', approverId: 'acc-1', approverName: 'User', timestamp: '2026-12-16T20:00:00Z', note: 'Trying downgrade' }],
+test('a later FAIL revokes an earlier PASS and blocks', () => {
+  const i = issue();
+  const r = evaluateIssue({ issue: i, linkedPages: sop, signoffs: [...allSigned(i), sign(i, 'qa_verification', { verdict: 'FAIL' })] });
+  assert.equal(control(r, 'qa_verification').passed, false);
+  assert.equal(r.grade, 'BLOCKED');
 });
-assert.equal(classCDowngrade.safetyClass, 'CLASS C');
-assert.equal(classCDowngrade.isClassC, true);
 
-// 14. Adversarial QA failure phrase: "Test suite executed, 14 tests did not pass" MUST FAIL!
-const didNotPassQa = evaluateIssue({
-  issue: makeIssue({
-    key: 'MED-FAIL14',
-    comments: [{ id: '1', author: { accountId: 'acc-qa', displayName: 'QA' }, body: 'Test suite executed, 14 tests did not pass.' }],
-  }),
+test('editing the change after approval voids the signatures', () => {
+  const before = issue();
+  const after = issue({ description: 'Now also rewrites the dose calculation module, which nobody has reviewed at all.' });
+  const r = evaluateIssue({ issue: after, linkedPages: sop, signoffs: allSigned(before) });
+  assert.equal(control(r, 'peer_review').passed, false);
+  assert.match(control(r, 'peer_review').evidence, /void/);
 });
-assert.equal(didNotPassQa.controls.find((c) => c.id === 'qa_verification').passed, false);
 
-// 15. Legitimate zero-failure QA phrase: "QA verification passed, 0 failed" MUST PASS!
-const zeroFailQa = evaluateIssue({
-  issue: makeIssue({
-    key: 'MED-ZERO0',
-    comments: [{ id: '1', author: { accountId: 'acc-qa', displayName: 'QA' }, body: 'QA verification passed, 0 failed across 142 cases.' }],
-  }),
+test('assignee cannot approve their own change, peer or QA', () => {
+  const i = issue();
+  for (const type of ['peer_review', 'qa_verification']) {
+    const r = evaluateIssue({ issue: i, linkedPages: sop, signoffs: [...allSigned(i), sign(i, type, { approverId: 'author' })] });
+    assert.equal(control(r, type).passed, false);
+    assert.equal(r.grade, 'BLOCKED');
+  }
 });
-assert.equal(zeroFailQa.controls.find((c) => c.id === 'qa_verification').passed, true);
 
-// 16. Adversarial SOP spoofing: non-wiki URL titled "sop-lunch" or "Sophie" MUST NOT pass!
-const fakeSop = evaluateIssue({
-  issue: makeIssue({ key: 'MED-FAKESOP' }),
-  remoteLinks: [
-    { object: { url: 'https://example.com/lunch', title: 'sop-lunch menu' } },
-    { object: { url: 'https://site.atlassian.net/wiki/spaces/TEAM/pages/99', title: 'Sophie onboarding notes' } },
-  ],
+test('unassigned change cannot show independence', () => {
+  assert.equal(control(run(issue({ assignee: null })), 'peer_review').passed, false);
 });
-assert.equal(fakeSop.controls.find((c) => c.id === 'sop_linkage').passed, false);
 
-// 17. Adversarial filename spoofing: "latest-contest.png" MUST NOT pass QA!
-const fakeAttach = evaluateIssue({
-  issue: makeIssue({ key: 'MED-FAKEATT', attachment: [{ filename: 'latest-contest.png' }] }),
+test('Class C needs two different reviewers', () => {
+  const i = issue();
+  const r = evaluateIssue({ issue: i, linkedPages: sop, signoffs: [...allSigned(i), sign(i, 'qa_verification', { approverId: 'lead' })] });
+  assert.equal(control(r, 'qa_verification').passed, false);
 });
-assert.equal(fakeAttach.controls.find((c) => c.id === 'qa_verification').passed, false);
 
-// 18. Adversarial prose class match: "Refactor the base class a bit" MUST NOT trigger Class A!
-const proseClass = evaluateIssue({
-  issue: makeIssue({
-    key: 'MED-PROSE',
-    labels: [],
-    summary: 'Refactor the base class a bit for cleaner imports',
-    description: 'Refactor the base class a bit across our utility modules to reduce circular dependencies in the build.',
-  }),
+test('QA without a named test report does not pass', () => {
+  const i = issue();
+  const r = evaluateIssue({ issue: i, linkedPages: sop, signoffs: [...allSigned(i), sign(i, 'qa_verification', { evidenceRef: '  ' })] });
+  assert.equal(control(r, 'qa_verification').passed, false);
 });
-assert.equal(proseClass.safetyClass, 'UNCLASSIFIED');
-assert.equal(proseClass.controls.find((c) => c.id === 'risk_classification').passed, false);
 
-console.log('ALL 18 STRICT & ADVERSARIAL AUDITPULSE COMPLIANCE ENGINE TESTS PASSED!');
+test('a linked page only counts when it carries an SOP label', () => {
+  const r = run(issue(), { linkedPages: [{ id: '2', title: 'SOP-LUNCH-01', labels: [] }] });
+  assert.equal(control(r, 'sop_linkage').passed, false);
+});
+
+test('Class C is never downgraded without an approved downgrade', () => {
+  const c = { type: 'risk_classification', safetyClass: 'CLASS C' };
+  const a = { type: 'risk_classification', safetyClass: 'CLASS A' };
+  assert.equal(resolveSafetyClass([c, a]), 'CLASS C');
+  assert.equal(resolveSafetyClass([a], ['class-c']), 'CLASS C');
+  assert.equal(resolveSafetyClass([c, { ...a, downgradeApproved: true }], ['class-c']), 'CLASS A');
+});
+
+test('prose never sets a safety class', () => {
+  assert.equal(evaluateIssue({ issue: issue({ description: 'Refactor the base class a bit, safety class C mentioned in passing here.' }) }).safetyClass, 'UNCLASSIFIED');
+});
+
+test('release gate fails if any single change is not ready, whatever the average', () => {
+  const good = run(issue());
+  const bad = evaluateIssue({ issue: issue({ key: 'MED-2' }) });
+  const g = aggregateProjectAudit('MED', [good, good, good, good, good, good, good, good, good, bad]);
+  assert.equal(g.releaseGatePassed, false);
+  assert.match(g.releaseGateReason, /MED-2/);
+  assert.equal(aggregateProjectAudit('MED', [good]).releaseGatePassed, true);
+  assert.equal(aggregateProjectAudit('MED', []).releaseGatePassed, false);
+});
+
+test('suggested pages never add to the score', () => {
+  const r = evaluateIssue({ issue: issue(), relatedPages: [{ id: '5', title: 'SOP-QA-001' }] });
+  assert.equal(control(r, 'sop_linkage').passed, false);
+  assert.equal(r.suggestedPages.length, 1);
+});

@@ -38,13 +38,14 @@ resolver.define('linkSop', async ({ context, payload }) => {
 
 resolver.define('recordSignoff', async ({ context, payload }) => {
   const issueKey = payload?.issueKey || context?.extension?.issue?.key;
-  const { evidenceType, note, safetyClass, verdict } = payload || {};
+  const { evidenceType, note, safetyClass, verdict, evidenceRef } = payload || {};
   if (!issueKey || !evidenceType) {
     throw new Error('Missing issueKey or evidenceType');
   }
   return recordEvidenceSignoff(issueKey, evidenceType, note, {
     safetyClass: safetyClass || '',
     verdict: verdict || 'PASS',
+    evidenceRef: evidenceRef || '',
   });
 });
 
@@ -58,7 +59,7 @@ resolver.define('createRemediationTask', async ({ context, payload }) => {
 });
 
 resolver.define('getProjectAudit', async ({ context, payload }) => {
-  const projectKey = payload?.projectKey || context?.extension?.project?.key || 'MED';
+  const projectKey = payload?.projectKey || context?.extension?.project?.key;
   const [summary, spaces, isAdmin] = await Promise.all([
     auditProject(projectKey),
     listConfluenceSpaces(),
@@ -68,24 +69,24 @@ resolver.define('getProjectAudit', async ({ context, payload }) => {
 });
 
 resolver.define('publishAuditPack', async ({ context, payload }) => {
-  const projectKey = payload?.projectKey || context?.extension?.project?.key || 'MED';
+  const projectKey = payload?.projectKey || context?.extension?.project?.key;
   const spaceKey = payload?.spaceKey || '';
   return publishConfluenceAuditPack(projectKey, spaceKey);
 });
 
 resolver.define('saveProjectConfig', async ({ context, payload }) => {
-  const projectKey = payload?.projectKey || context?.extension?.project?.key || 'MED';
+  const projectKey = payload?.projectKey || context?.extension?.project?.key;
   const isAdmin = await checkProjectAdmin(projectKey);
   if (!isAdmin) {
     throw new Error('Only Jira Project Administrators can modify Release Gate thresholds.');
   }
-  const threshold = Math.max(70, Math.min(100, Number(payload?.releaseGateThreshold || 85)));
+  const threshold = Math.max(85, Math.min(100, Number(payload?.releaseGateThreshold || 85)));
   await kvs.set(`audit:config:${projectKey}`, { releaseGateThreshold: threshold });
   return auditProject(projectKey);
 });
 
 resolver.define('getMacroMatrix', async ({ payload }) => {
-  const projectKey = (payload?.projectKey || 'MED').trim().toUpperCase();
+  const projectKey = String(payload?.projectKey || '').trim().toUpperCase();
   // Always evaluate live under the viewing user's permissions — never leak another user's cached data
   try {
     return await auditProject(projectKey);

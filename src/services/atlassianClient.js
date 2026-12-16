@@ -1,7 +1,13 @@
 import crypto from 'node:crypto';
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
-import { evaluateIssue, aggregateProjectAudit } from './complianceEngine';
+import {
+  evaluateIssue,
+  aggregateProjectAudit,
+  changeFingerprint,
+  resolveSafetyClass,
+  SAFETY_CLASSES,
+} from './complianceEngine';
 
 const getClient = (useAsApp = false) => (useAsApp ? api.asApp() : api.asUser());
 
@@ -27,313 +33,222 @@ export async function checkProjectAdmin(projectKey) {
   return Boolean(data?.permissions?.ADMINISTER_PROJECTS?.havePermission);
 }
 
-/**
- * Fetches Teamwork Graph context via Atlassian's Teamwork Graph GraphQL API.
- * Strictly returns candidate SOP pages for recommendation / explicit SOP-ID matching
- * (never inflates scores with unrelated pages or generated Evidence Packs).
- */
-export async function fetchTeamworkGraphContext(issueKey, useAsApp = false) {
-  if (useAsApp) {
-    return { status: 'user_context_required', relatedPages: [], relatedIssues: [] };
-  }
-  try {
-    const query = `
-      query AuditPulseGraphContext {
-        viewer {
-          name
-          contributedToConfluencePages(first: 20) {
-            nodes {
-              id
-              title
-              url
-            }
-          }
-          contributedToJiraIssues(first: 15) {
-            nodes {
-              key
-              title
-            }
-          }
-        }
+const ISSUE_FIELDS = 'summary,description,status,priority,assignee,labels,attachment,project';
+
+/** Sign-off records live in app-private Forge storage, which users cannot write to directly. */
+export async function getIssueSignoffs(issueKey) {
+  const list = await kvs.get(`audit:signoffs:${issueKey}`);
+  return Array.isArray(list) ? list : [];
+}
+
+export async function getThreshold(projectKey) {
+  const cfg = await kvs.get(`audit:config:${projectKey}`);
+  return Math.max(85, Math.min(100, Number(cfg?.releaseGateThreshold) || 85));
+}
+
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]);
       }
-    `;
-    const res = await api.asUser().requestTeamworkGraph(query);
-    if (res?.errors?.length) {
-      return {
-        status: 'connected_partial',
-        relatedPages: [],
-        relatedIssues: [],
-        note: res.errors[0]?.message,
-      };
-    }
-    const viewer = res?.data?.viewer;
-    const pages = (viewer?.contributedToConfluencePages?.nodes || []).filter(
-      (p) =>
-        p?.title &&
-        !/auditpulse\s+evidence\s+pack/i.test(p.title) &&
-        /\b(sop[-_\s]?[a-z0-9-]+|policy|protocol|checklist|procedure)\b/i.test(p.title)
-    );
-    const issues = (viewer?.contributedToJiraIssues?.nodes || []).filter(
-      (i) => i?.key && i.key !== issueKey
-    );
-    return {
-      status: 'connected',
-      viewerName: viewer?.name || 'Active User',
-      relatedPages: pages.slice(0, 8),
-      relatedIssues: issues.slice(0, 8),
-    };
-  } catch (err) {
-    return {
-      status: 'fallback',
-      relatedPages: [],
-      relatedIssues: [],
-      note: err?.message || 'Teamwork Graph unavailable',
-    };
-  }
-}
-
-/**
- * Reads structured AuditPulse sign-off records for an issue from Forge KVS.
- */
-async function getIssueSignoffs(issueKey) {
-  try {
-    const list = await kvs.get(`audit:signoffs:${issueKey}`);
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Fetches a single Jira issue + remote links + structured sign-offs + Teamwork Graph context.
- */
-export async function auditSingleIssue(issueKey, { useAsApp = false } = {}) {
-  const client = getClient(useAsApp);
-
-  const [issueRes, linksRes, signoffs, twg] = await Promise.all([
-    client.requestJira(
-      route`/rest/api/3/issue/${issueKey}?fields=summary,description,status,priority,assignee,labels,comment,subtasks,attachment,project`
-    ),
-    client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`),
-    getIssueSignoffs(issueKey),
-    fetchTeamworkGraphContext(issueKey, useAsApp),
-  ]);
-
-  if (!issueRes.ok) {
-    const errText = await issueRes.text();
-    throw new Error(`Failed to fetch Jira issue ${issueKey}: ${issueRes.status} ${errText.slice(0, 200)}`);
-  }
-
-  const issue = await issueRes.json();
-  const remoteLinks = linksRes.ok ? await linksRes.json() : [];
-
-  const result = evaluateIssue({ issue, remoteLinks, signoffs, teamworkGraph: twg });
-
-  try {
-    await kvs.set(`audit:issue:${issueKey}`, result);
-  } catch (e) {
-    console.warn('KVS write warning:', e?.message);
-  }
-
-  return result;
-}
-
-/**
- * Evaluates ALL auditable issues in a Jira project using cursor pagination (nextPageToken).
- * Excludes Sub-tasks AND AuditPulse remediation tasks so remediation never lowers readiness!
- */
-export async function auditProject(projectKey, { useAsApp = false } = {}) {
-  const client = getClient(useAsApp);
-  const jql = `project = "${projectKey}" AND issuetype != Sub-task AND (labels is EMPTY OR labels != "auditpulse-remediation") ORDER BY key ASC`;
-
-  const allIssues = [];
-  let nextPageToken = undefined;
-  let pageCount = 0;
-
-  while (pageCount < 10) {
-    const payload = {
-      jql,
-      maxResults: 50,
-      fields: ['summary', 'description', 'status', 'priority', 'assignee', 'labels', 'comment', 'subtasks', 'attachment'],
-    };
-    if (nextPageToken) payload.nextPageToken = nextPageToken;
-
-    const searchRes = await client.requestJira(route`/rest/api/3/search/jql`, {
-      method: 'POST',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-
-    if (!searchRes.ok) {
-      const errText = await searchRes.text();
-      throw new Error(`Jira JQL search failed for ${projectKey}: ${searchRes.status} ${errText.slice(0, 200)}`);
-    }
-
-    const data = await searchRes.json();
-    allIssues.push(...(data.issues || []));
-    nextPageToken = data.nextPageToken;
-    pageCount += 1;
-    if (!nextPageToken || data.isLast) break;
-  }
-
-  const twg = await fetchTeamworkGraphContext(projectKey, useAsApp);
-
-  const audits = await Promise.all(
-    allIssues.map(async (issue) => {
-      let remoteLinks = [];
-      try {
-        const lr = await client.requestJira(route`/rest/api/3/issue/${issue.key}/remotelink`);
-        if (lr.ok) remoteLinks = await lr.json();
-      } catch (_) {}
-      const signoffs = await getIssueSignoffs(issue.key);
-      const evaluated = evaluateIssue({ issue, remoteLinks, signoffs, teamworkGraph: twg });
-      try {
-        await kvs.set(`audit:issue:${issue.key}`, evaluated);
-      } catch (_) {}
-      return evaluated;
     })
   );
+  return out;
+}
 
-  let threshold = 85;
+async function siteOrigin(client) {
+  const res = await client.requestJira(route`/rest/api/3/serverInfo`);
+  if (!res.ok) throw new Error(`Cannot read site URL: ${res.status}`);
+  return new URL((await res.json()).baseUrl).origin;
+}
+
+/** Confluence page id behind a Jira remote link, only if the link points at this site. */
+export function samesitePageId(url, origin) {
   try {
-    const cfg = await kvs.get(`audit:config:${projectKey}`);
-    if (cfg?.releaseGateThreshold) threshold = Number(cfg.releaseGateThreshold);
-  } catch (_) {}
+    const u = new URL(url);
+    if (u.origin !== origin || !u.pathname.startsWith('/wiki/')) return null;
+    return u.pathname.match(/\/pages\/(\d+)/)?.[1] || u.searchParams.get('pageId');
+  } catch {
+    return null;
+  }
+}
 
-  const summary = aggregateProjectAudit(projectKey, audits, threshold);
-  summary.teamworkGraphStatus = twg.status;
-  summary.teamworkGraphPages = twg.relatedPages || [];
+/** Resolves linked pages in Confluence itself: the link title is never trusted. */
+async function fetchLinkedPages(client, issueKey, origin) {
+  const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`);
+  if (!res.ok) throw new Error(`Cannot read links of ${issueKey}: ${res.status}`);
+  const ids = [...new Set((await res.json()).map((l) => samesitePageId(l?.object?.url, origin)).filter(Boolean))];
+  const pages = await mapLimit(ids.slice(0, 20), 4, async (id) => {
+    const [pageRes, labelRes] = await Promise.all([
+      client.requestConfluence(route`/wiki/api/v2/pages/${id}`),
+      client.requestConfluence(route`/wiki/api/v2/pages/${id}/labels`),
+    ]);
+    if (!pageRes.ok || !labelRes.ok) return null;
+    const page = await pageRes.json();
+    if (page.status !== 'current') return null;
+    return {
+      id: page.id,
+      title: page.title,
+      url: `${origin}/wiki${page._links?.webui || ''}`,
+      labels: ((await labelRes.json()).results || []).map((l) => l.name),
+    };
+  });
+  return pages.filter(Boolean);
+}
 
-  // Append-only snapshot history (keeps last 20 audit evaluations)
-  try {
-    const prevHist = (await kvs.get(`audit:history:${projectKey}`)) || [];
-    const nextHist = [
-      ...prevHist.slice(-19),
-      {
-        evaluatedAt: summary.evaluatedAt,
-        averageScore: summary.averageScore,
-        readyCount: summary.readyCount,
-        totalIssues: summary.totalIssues,
-        releaseGatePassed: summary.releaseGatePassed,
-      },
-    ];
-    await kvs.set(`audit:history:${projectKey}`, nextHist);
-    summary.history = nextHist;
-  } catch (_) {
-    summary.history = [];
+async function evaluateFetched(client, issue, origin, threshold) {
+  const [signoffs, linkedPages] = await Promise.all([
+    getIssueSignoffs(issue.key),
+    fetchLinkedPages(client, issue.key, origin),
+  ]);
+  return evaluateIssue({ issue, signoffs, linkedPages, threshold });
+}
+
+async function fetchIssue(client, issueKey) {
+  const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}?fields=${ISSUE_FIELDS}`);
+  if (!res.ok) throw new Error(`Failed to fetch Jira issue ${issueKey}: ${res.status}`);
+  return res.json();
+}
+
+/** Evaluates one issue live. Nothing is read from a cache. */
+export async function auditSingleIssue(issueKey, { useAsApp = false } = {}) {
+  const client = getClient(useAsApp);
+  const [issue, origin] = await Promise.all([fetchIssue(client, issueKey), siteOrigin(client)]);
+  const threshold = await getThreshold(issue.fields.project.key);
+  return evaluateFetched(client, issue, origin, threshold);
+}
+
+/**
+ * Evaluates every change in a project (cursor pagination). Sub-tasks and AuditPulse remediation
+ * items are out of scope. If the scan is truncated the release gate fails closed.
+ */
+export async function auditProject(projectKey, { useAsApp = false } = {}) {
+  if (!/^[A-Z][A-Z0-9_]+$/.test(projectKey || '')) throw new Error('A valid Jira project key is required.');
+  const client = getClient(useAsApp);
+  const jql = `project = "${projectKey}" AND issuetype not in subTaskIssueTypes() AND (labels is EMPTY OR labels != "auditpulse-remediation") ORDER BY key ASC`;
+
+  const issues = [];
+  let nextPageToken;
+  let truncated = false;
+  for (let page = 0; ; page++) {
+    const res = await client.requestJira(route`/rest/api/3/search/jql`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jql, maxResults: 50, fields: ISSUE_FIELDS.split(','), ...(nextPageToken && { nextPageToken }) }),
+    });
+    if (!res.ok) throw new Error(`Jira search failed for ${projectKey}: ${res.status}`);
+    const data = await res.json();
+    issues.push(...(data.issues || []));
+    nextPageToken = data.nextPageToken;
+    if (!nextPageToken) break;
+    if (page >= 5) {
+      truncated = true;
+      break;
+    }
   }
 
+  const [origin, threshold] = await Promise.all([siteOrigin(client), getThreshold(projectKey)]);
+  const audits = await mapLimit(issues, 8, (issue) => evaluateFetched(client, issue, origin, threshold));
+  const summary = aggregateProjectAudit(projectKey, audits, threshold);
+  if (truncated) {
+    summary.releaseGatePassed = false;
+    summary.releaseGateReason = `Only the first ${issues.length} changes were scanned, so the gate cannot pass. Narrow the project scope.`;
+  }
   return summary;
 }
 
-/**
- * Searches Confluence for SOP/policy pages to offer one-click SOP linkage.
- */
+/** Lists approved procedures (pages labelled sop / approved-sop) for one-click linking. */
 export async function searchConfluenceSops(queryText = '', { useAsApp = false } = {}) {
   const client = getClient(useAsApp);
-  const cql = queryText.trim()
-    ? `type = "page" AND title ~ "${queryText.trim().replace(/"/g, '')}"`
-    : `type = "page" ORDER BY lastmodified DESC`;
-
+  const q = String(queryText).replace(/["\\]/g, ' ').trim();
+  const cql = `type = page AND label in ("sop","approved-sop")${q ? ` AND title ~ "${q}"` : ''}`;
   const res = await client.requestConfluence(route`/wiki/rest/api/content/search?cql=${cql}&limit=15`);
   if (!res.ok) throw new Error(`Confluence search failed: ${res.status}`);
   const data = await res.json();
-  const baseUrl = data?._links?.base || '';
-  return (data.results || [])
-    .filter((p) => !/auditpulse\s+evidence\s+pack/i.test(p.title || ''))
-    .map((p) => ({
-      id: p.id,
-      title: p.title,
-      url: `${baseUrl}${p._links?.webui || ''}`,
-    }));
+  const base = data?._links?.base || '';
+  return (data.results || []).map((p) => ({ id: p.id, title: p.title, url: `${base}${p._links?.webui || ''}` }));
 }
 
-/**
- * Links a Confluence SOP page to a Jira issue as a verified remote link.
- */
+/** Links a Confluence page to a Jira issue. Whether it counts is decided by its label. */
 export async function linkSopToIssue(issueKey, sopUrl, sopTitle, { useAsApp = false } = {}) {
   const client = getClient(useAsApp);
   const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      object: {
-        url: sopUrl,
-        title: `${sopTitle} (AuditPulse SOP)`,
-      },
-    }),
+    body: JSON.stringify({ globalId: `auditpulse=${sopUrl}`, object: { url: sopUrl, title: sopTitle } }),
   });
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Failed to link SOP: ${res.status} ${errText.slice(0, 200)}`);
-  }
+  if (!res.ok) throw new Error(`Failed to link procedure: ${res.status}`);
   return auditSingleIssue(issueKey, { useAsApp });
 }
 
+const SIGNOFF_TYPES = ['peer_review', 'qa_verification', 'risk_classification'];
+
 /**
- * Records a structured, auditable regulatory sign-off in Forge KVS + Jira comment.
- * Enforces explicit safety class selection (Class A/B/C) and records approver accountId for SoD.
+ * Records an attributable sign-off for the change as it reads right now. Only a signed-in person
+ * can sign: no Rovo or MCP action exposes this function.
  */
-export async function recordEvidenceSignoff(
-  issueKey,
-  evidenceType,
-  note,
-  { safetyClass = '', verdict = 'PASS', useAsApp = false } = {}
-) {
-  const client = getClient(useAsApp);
-  const user = useAsApp ? { accountId: null, displayName: 'AuditPulse System' } : await fetchCurrentUser();
-  const cleanNote = (note || '').trim();
-  if (cleanNote.length < 10) {
-    throw new Error('Please provide a specific evidence note or test report reference (at least 10 characters).');
+export async function recordEvidenceSignoff(issueKey, evidenceType, note, { safetyClass = '', verdict = 'PASS', evidenceRef = '' } = {}) {
+  if (!SIGNOFF_TYPES.includes(evidenceType)) throw new Error('Unknown sign-off type.');
+  if (!['PASS', 'FAIL'].includes(verdict)) throw new Error('Verdict must be PASS or FAIL.');
+  const cleanNote = String(note || '').trim().slice(0, 1000);
+  const cleanRef = String(evidenceRef || '').trim().slice(0, 300);
+  if (cleanNote.length < 10) throw new Error('Add an evidence note of at least 10 characters.');
+  if (evidenceType === 'qa_verification' && verdict === 'PASS' && cleanRef.length < 3) {
+    throw new Error('Name the test report or test run that backs this QA sign-off.');
+  }
+  if (evidenceType === 'risk_classification' && !SAFETY_CLASSES.includes(safetyClass)) {
+    throw new Error('Choose safety class A, B or C.');
+  }
+
+  const client = getClient(false);
+  const [user, issue] = await Promise.all([fetchCurrentUser(), fetchIssue(client, issueKey)]);
+  if (!user.accountId) throw new Error('Your identity could not be verified, so nothing was signed.');
+  if (evidenceType !== 'risk_classification' && issue.fields.assignee?.accountId === user.accountId) {
+    throw new Error('Segregation of duties: the assignee cannot sign off their own change.');
+  }
+
+  const existing = await getIssueSignoffs(issueKey);
+  let downgradeApproved = false;
+  if (evidenceType === 'risk_classification') {
+    const current = resolveSafetyClass(existing, issue.fields.labels);
+    if (current && safetyClass < current) {
+      if (!(await checkProjectAdmin(issue.fields.project.key))) {
+        throw new Error(`Only a project administrator can lower the safety class from ${current} to ${safetyClass}.`);
+      }
+      downgradeApproved = true;
+    }
   }
 
   const record = {
-    id: `sig-${Date.now()}`,
+    id: crypto.randomUUID(),
     type: evidenceType,
     verdict,
-    safetyClass: evidenceType === 'risk_classification' ? safetyClass || 'CLASS B' : '',
+    safetyClass: evidenceType === 'risk_classification' ? safetyClass : '',
+    downgradeApproved,
+    evidenceRef: cleanRef,
     approverId: user.accountId,
     approverName: user.displayName,
     note: cleanNote,
+    fingerprint: changeFingerprint(issue),
     timestamp: new Date().toISOString(),
   };
+  await kvs.set(`audit:signoffs:${issueKey}`, [...existing, record].slice(-100));
 
-  const existing = await getIssueSignoffs(issueKey);
-  await kvs.set(`audit:signoffs:${issueKey}`, [...existing, record]);
-
-  const headerMap = {
-    peer_review: `Peer Review ${verdict} (SOC 2 CC8.1 / ISO 27001 A.8.25) by ${user.displayName}:`,
-    qa_verification: `QA Verification ${verdict} (IEC 62304 Clause 5.7) by ${user.displayName}:`,
-    risk_classification: `Risk & Safety Classification [${record.safetyClass}] (IEC 62304 Clause 4.3) by ${user.displayName}:`,
-  };
-  const bodyText = `${headerMap[evidenceType] || 'Audit Evidence Recorded:'} ${cleanNote}`;
-
-  const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
+  // A readable trace in the issue history. The comment itself is never counted as evidence.
+  const label = { peer_review: 'Peer review', qa_verification: 'QA verification', risk_classification: `Risk classification ${record.safetyClass}` }[evidenceType];
+  await client.requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      body: {
-        type: 'doc',
-        version: 1,
-        content: [{ type: 'paragraph', content: [{ type: 'text', text: bodyText }] }],
-      },
+      body: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: `AuditPulse: ${label} ${verdict} signed by ${user.displayName}. ${cleanNote}` }] }] },
     }),
   });
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Failed to post Jira sign-off comment: ${res.status} ${errText.slice(0, 200)}`);
-  }
 
-  if (evidenceType === 'risk_classification' && record.safetyClass) {
-    const lbl = record.safetyClass.toLowerCase().replace(/\s+/g, '-');
-    await client.requestJira(route`/rest/api/3/issue/${issueKey}`, {
-      method: 'PUT',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ update: { labels: [{ add: lbl }] } }),
-    });
-  }
-
-  return auditSingleIssue(issueKey, { useAsApp });
+  return auditSingleIssue(issueKey);
 }
 
 /**
@@ -471,7 +386,6 @@ export async function publishConfluenceAuditPack(projectKey, preferredSpaceKey =
 
   const targetSpace =
     spaces.find((s) => preferredSpaceKey && s.key.toUpperCase() === preferredSpaceKey.toUpperCase()) ||
-    spaces.find((s) => s.key === 'MEDCOMP') ||
     spaces[0];
 
   if (!targetSpace) {
@@ -481,11 +395,10 @@ export async function publishConfluenceAuditPack(projectKey, preferredSpaceKey =
   const timestamp = new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
   const digest = crypto
     .createHash('sha256')
-    .update(JSON.stringify({ projectKey, timestamp, issues: summary.issues.map((i) => [i.issueKey, i.score, i.grade]) }))
-    .digest('hex')
-    .slice(0, 16);
+    .update(JSON.stringify({ projectKey, timestamp, issues: summary.issues.map((i) => [i.issueKey, i.score, i.grade, i.fingerprint, i.signoffs]) }))
+    .digest('hex');
 
-  const gateText = summary.releaseGatePassed ? 'PASSED — SHIP WITH CONFIDENCE' : `BLOCKED — ${summary.releaseGateReason}`;
+  const gateText = summary.releaseGatePassed ? 'PASSED' : `BLOCKED — ${summary.releaseGateReason}`;
 
   const esc = (str) =>
     String(str || '')
@@ -503,6 +416,14 @@ export async function publishConfluenceAuditPack(projectKey, preferredSpaceKey =
         iss.grade === 'AUDIT_READY' ? 'Audit Ready' : iss.grade === 'NEEDS_EVIDENCE' ? 'Needs Evidence' : 'Blocked';
       return `<tr><td><strong>${esc(iss.issueKey)}</strong></td><td>${esc(iss.safetyClass)}</td><td>${esc(iss.summary)}</td><td><strong>${iss.score}/100</strong></td><td>${esc(statusLabel)}</td><td>${sops}</td><td>${gaps}</td></tr>`;
     })
+    .join('');
+
+  const ledger = summary.issues
+    .flatMap((i) => i.signoffs.map((g) => ({ key: i.issueKey, current: g.fingerprint === i.fingerprint, ...g })))
+    .map(
+      (g) =>
+        `<tr><td>${esc(g.key)}</td><td>${esc(g.type.replace(/_/g, ' '))} ${esc(g.safetyClass)}</td><td>${esc(g.verdict)}</td><td>${esc(g.approverName)}</td><td>${esc(g.timestamp)}</td><td>${esc(g.note)} ${esc(g.evidenceRef)}</td><td>${g.current ? 'Current' : 'Void (change edited)'}</td></tr>`
+    )
     .join('');
 
   const storageHtml = `
@@ -532,7 +453,9 @@ export async function publishConfluenceAuditPack(projectKey, preferredSpaceKey =
         ${rowsHtml}
       </tbody>
     </table>
-    <p><em>Generated by AuditPulse for Atlassian Forge (IEC 62304 Clauses 4.3/5.5/5.7/6.2/8.2, ISO/IEC 27001:2022 A.8.25 &amp; A.8.32, SOC 2 Type II CC8.1).</em></p>
+    <h2>3. Sign-off Ledger</h2>
+    <table><tbody><tr><th>Issue</th><th>Sign-off</th><th>Verdict</th><th>Signer</th><th>Time (UTC)</th><th>Note / evidence</th><th>State</th></tr>${ledger}</tbody></table>
+    <p><em>Generated by AuditPulse. The digest covers every score and sign-off record at generation time. This page is a snapshot; the live records stay in the app's storage.</em></p>
   `.trim();
 
   const title = `AuditPulse Evidence Pack — ${projectKey} (${timestamp})`;
