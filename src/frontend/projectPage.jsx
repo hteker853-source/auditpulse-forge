@@ -18,6 +18,7 @@ import ForgeReconciler, {
   TabList,
   TabPanel,
   Tabs,
+  Tag,
   Text,
   Textfield,
   xcss,
@@ -40,7 +41,7 @@ const kpiStyle = xcss({
   borderWidth: 'border.width',
   borderRadius: 'border.radius.200',
   padding: 'space.200',
-  width: '200px',
+  width: '210px',
 });
 
 const gradeAppearance = (grade) => {
@@ -52,6 +53,7 @@ const gradeAppearance = (grade) => {
 const ProjectDashboard = () => {
   const [summary, setSummary] = useState(null);
   const [spaces, setSpaces] = useState([]);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [selectedSpace, setSelectedSpace] = useState(null);
   const [thresholdInput, setThresholdInput] = useState('85');
   const [loading, setLoading] = useState(true);
@@ -66,6 +68,7 @@ const ProjectDashboard = () => {
     try {
       const res = await invoke('getProjectAudit');
       setSummary(res.summary);
+      setIsAdmin(Boolean(res.isAdmin));
       setThresholdInput(String(res.summary?.releaseGateThreshold || 85));
       const spOpts = (res.spaces || []).map((s) => ({ label: `${s.name} (${s.key})`, value: s.key }));
       setSpaces(spOpts);
@@ -94,7 +97,7 @@ const ProjectDashboard = () => {
         spaceKey: selectedSpace?.value || '',
       });
       setPublishedPack(pack);
-      setNotice(`Published Audit Evidence Pack "${pack.title}" to Confluence space ${pack.spaceKey}.`);
+      setNotice(`Published Audit Evidence Pack "${pack.title}" (SHA-256: ${pack.digest}) to Confluence space ${pack.spaceKey}.`);
     } catch (e) {
       setError(e?.message || 'Failed to publish Audit Evidence Pack.');
     } finally {
@@ -104,6 +107,7 @@ const ProjectDashboard = () => {
 
   const handleCreateFix = async (issueKey, control) => {
     setBusy(true);
+    setError('');
     setNotice('');
     try {
       const res = await invoke('createRemediationTask', {
@@ -111,9 +115,14 @@ const ProjectDashboard = () => {
         controlName: control.name,
         standardClause: control.standard,
       });
-      setNotice(`Created remediation task ${res.createdKey} for ${issueKey} (${control.name}).`);
+      if (res.duplicate) {
+        setNotice(`Remediation item ${res.createdKey} already exists for ${issueKey} (${control.name}).`);
+      } else {
+        setNotice(`Created ${res.createdType || 'remediation'} ${res.createdKey} for ${issueKey} (${control.name}).`);
+      }
+      await loadDashboard();
     } catch (e) {
-      setError(e?.message || 'Failed to create remediation task.');
+      setError(e?.message || 'Failed to create remediation item.');
     } finally {
       setBusy(false);
     }
@@ -121,6 +130,7 @@ const ProjectDashboard = () => {
 
   const handleSaveThreshold = async () => {
     setBusy(true);
+    setError('');
     setNotice('');
     try {
       const updated = await invoke('saveProjectConfig', {
@@ -141,7 +151,7 @@ const ProjectDashboard = () => {
       <Box xcss={cardStyle}>
         <Inline space="space.150" alignBlock="center">
           <Spinner size="large" />
-          <Text>AuditPulse is scanning Jira changes, Confluence SOPs, and Teamwork Graph links...</Text>
+          <Text>AuditPulse is scanning all project changes, Confluence SOPs, and Teamwork Graph links...</Text>
         </Inline>
       </Box>
     );
@@ -163,12 +173,13 @@ const ProjectDashboard = () => {
 
   const tableHead = {
     cells: [
-      { key: 'key', content: 'Issue', width: 10 },
-      { key: 'summary', content: 'Change Summary', width: 28 },
+      { key: 'key', content: 'Issue', width: 11 },
+      { key: 'cls', content: 'Class', width: 10 },
+      { key: 'summary', content: 'Change Summary', width: 25 },
       { key: 'score', content: 'Score', width: 11 },
-      { key: 'status', content: 'Audit Status', width: 14 },
-      { key: 'sops', content: 'Linked SOPs', width: 15 },
-      { key: 'gaps', content: 'Missing Evidence & Quick Fix', width: 22 },
+      { key: 'status', content: 'Audit Status', width: 13 },
+      { key: 'sops', content: 'Linked SOPs', width: 12 },
+      { key: 'gaps', content: 'Missing Evidence & Quick Fix', width: 18 },
     ],
   };
 
@@ -176,8 +187,17 @@ const ProjectDashboard = () => {
     key: iss.issueKey,
     cells: [
       { key: 'key', content: <Text><Strong>{iss.issueKey}</Strong></Text> },
+      {
+        key: 'cls',
+        content: (
+          <Tag
+            text={iss.safetyClass === 'UNCLASSIFIED' ? 'Unset' : iss.safetyClass}
+            color={iss.isClassC ? 'red' : 'purple'}
+          />
+        ),
+      },
       { key: 'summary', content: <Text>{iss.summary}</Text> },
-      { key: 'score', content: <Text><Strong>{iss.score}/100</Strong></Text> },
+      { key: 'score', content: <Text><Strong>{iss.score}%</Strong></Text> },
       {
         key: 'status',
         content: (
@@ -205,11 +225,11 @@ const ProjectDashboard = () => {
               onClick={() => handleCreateFix(iss.issueKey, iss.missingControls[0])}
               isDisabled={busy}
             >
-              Create Fix Task
+              Create Fix Sub-task
             </Button>
           </Stack>
         ) : (
-          <Lozenge appearance="success">All Controls Satisfied</Lozenge>
+          <Lozenge appearance="success">All Controls Passed</Lozenge>
         ),
       },
     ],
@@ -232,18 +252,17 @@ const ProjectDashboard = () => {
         </Inline>
       </Inline>
 
-      {/* Release Gate Verdict */}
+      {/* Strict Release Gate Verdict */}
       <SectionMessage
         appearance={summary.releaseGatePassed ? 'confirmation' : 'warning'}
         title={
           summary.releaseGatePassed
             ? `RELEASE GATE PASSED — Ship with Confidence (${summary.averageScore}% >= ${summary.releaseGateThreshold}%)`
-            : `RELEASE GATE BLOCKED — ${summary.blockedCount} Critical Issue(s) Missing Mandatory Evidence`
+            : `RELEASE GATE BLOCKED — ${summary.releaseGateReason}`
         }
       >
         <Text>
-          {summary.readyCount} of {summary.totalIssues} changes are audit-ready.{' '}
-          {summary.totalMissingControls} total control gap(s) detected across IEC 62304, ISO 27001 A.8.32, and SOC 2 CC8.1.
+          {summary.readyCount} of {summary.totalIssues} changes are audit-ready ({summary.totalMissingControls} control gap(s) remaining across IEC 62304, ISO 27001 A.8.32, and SOC 2 CC8.1).
         </Text>
       </SectionMessage>
 
@@ -269,29 +288,31 @@ const ProjectDashboard = () => {
           <Stack space="space.050">
             <Text>Overall Readiness</Text>
             <Heading as="h2">{summary.averageScore}%</Heading>
-            <ProgressBar value={summary.averageScore / 100} appearance={summary.averageScore >= 85 ? 'success' : 'default'} />
+            <ProgressBar value={summary.averageScore / 100} appearance={summary.releaseGatePassed ? 'success' : 'default'} />
           </Stack>
         </Box>
         <Box xcss={kpiStyle}>
           <Stack space="space.050">
             <Text>Audit-Ready Changes</Text>
             <Heading as="h2">{summary.readyCount} / {summary.totalIssues}</Heading>
-            <Lozenge appearance="success">Verified</Lozenge>
-          </Stack>
-        </Box>
-        <Box xcss={kpiStyle}>
-          <Stack space="space.050">
-            <Text>Blocked Changes</Text>
-            <Heading as="h2">{summary.blockedCount}</Heading>
-            <Lozenge appearance={summary.blockedCount > 0 ? 'removed' : 'success'}>
-              {summary.blockedCount > 0 ? 'Action Required' : 'Clear'}
+            <Lozenge appearance={summary.readyCount > 0 ? 'success' : 'default'}>
+              {summary.readyCount > 0 ? 'Verified' : 'None Ready'}
             </Lozenge>
           </Stack>
         </Box>
         <Box xcss={kpiStyle}>
           <Stack space="space.050">
-            <Text>Linked SOPs</Text>
-            <Heading as="h2">{summary.linkedSopCount}</Heading>
+            <Text>Blocked / Unverified Class C</Text>
+            <Heading as="h2">{summary.blockedCount} / {summary.unverifiedClassCCount}</Heading>
+            <Lozenge appearance={summary.blockedCount > 0 || summary.unverifiedClassCCount > 0 ? 'removed' : 'success'}>
+              {summary.blockedCount > 0 || summary.unverifiedClassCCount > 0 ? 'Action Required' : 'Clear'}
+            </Lozenge>
+          </Stack>
+        </Box>
+        <Box xcss={kpiStyle}>
+          <Stack space="space.050">
+            <Text>Unique Governing SOPs</Text>
+            <Heading as="h2">{summary.uniqueSopCount}</Heading>
             <Lozenge appearance="inprogress">TWG: {summary.teamworkGraphStatus || 'active'}</Lozenge>
           </Stack>
         </Box>
@@ -306,7 +327,13 @@ const ProjectDashboard = () => {
 
         <TabPanel>
           <Box paddingBlockStart="space.200">
-            <DynamicTable head={tableHead} rows={tableRows} />
+            {summary.issues.length === 0 ? (
+              <SectionMessage appearance="information" title="No Auditable Issues Found">
+                <Text>Create a Jira issue in project {summary.projectKey} to start tracking regulatory compliance.</Text>
+              </SectionMessage>
+            ) : (
+              <DynamicTable head={tableHead} rows={tableRows} />
+            )}
           </Box>
         </TabPanel>
 
@@ -340,14 +367,20 @@ const ProjectDashboard = () => {
               </Button>
 
               <Heading as="h3">Release Gate Threshold (%)</Heading>
+              <Text>
+                {isAdmin
+                  ? 'Project Admin access verified. Minimum threshold is enforced at 70–100%, plus mandatory 100% Class C control pass.'
+                  : 'Read-only: Only Jira Project Administrators can change the Release Gate threshold.'}
+              </Text>
               <Inline space="space.150" alignBlock="end">
                 <Textfield
                   name="threshold"
-                  label="Minimum Average Score to Pass Gate (50–100)"
+                  label="Minimum Average Score to Pass Gate (70–100)"
                   value={thresholdInput}
                   onChange={(e) => setThresholdInput(e.target.value)}
+                  isDisabled={!isAdmin}
                 />
-                <Button appearance="default" onClick={handleSaveThreshold} isDisabled={busy}>
+                <Button appearance="default" onClick={handleSaveThreshold} isDisabled={busy || !isAdmin}>
                   Save Threshold
                 </Button>
               </Inline>

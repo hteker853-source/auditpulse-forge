@@ -75,7 +75,14 @@ const App = () => {
 
   // Record Sign-off Modal state
   const [signoffModalOpen, setSignoffModalOpen] = useState(false);
-  const [signoffType, setSignoffType] = useState({ label: 'Peer Review Approved (SOC 2 CC8.1)', value: 'peer_review' });
+  const [signoffType, setSignoffType] = useState({
+    label: 'Peer Review Approved (SOC 2 CC8.1 / SoD)',
+    value: 'peer_review',
+  });
+  const [safetyClassOpt, setSafetyClassOpt] = useState({
+    label: 'Class C — High Risk (Death or Serious Injury Possible)',
+    value: 'CLASS C',
+  });
   const [signoffNote, setSignoffNote] = useState('');
 
   const loadAudit = useCallback(async () => {
@@ -123,6 +130,7 @@ const App = () => {
 
   const handleLinkSop = async (page) => {
     setBusy(true);
+    setError('');
     setNotice('');
     try {
       const updated = await invoke('linkSop', { sopUrl: page.url, sopTitle: page.title });
@@ -137,17 +145,23 @@ const App = () => {
   };
 
   const handleRecordSignoff = async () => {
+    if ((signoffNote || '').trim().length < 10) {
+      setError('Enter at least 10 characters of objective evidence or test report reference.');
+      return;
+    }
     setBusy(true);
+    setError('');
     setNotice('');
     try {
       const updated = await invoke('recordSignoff', {
         evidenceType: signoffType?.value || 'peer_review',
-        note: signoffNote || 'Verified against regulatory checklist.',
+        safetyClass: signoffType?.value === 'risk_classification' ? safetyClassOpt?.value : '',
+        note: signoffNote.trim(),
       });
       setAudit(updated);
       setSignoffModalOpen(false);
       setSignoffNote('');
-      setNotice(`Sign-off recorded — readiness score updated to ${updated.score}/100.`);
+      setNotice(`Structured sign-off recorded — readiness score updated to ${updated.score}/100.`);
     } catch (e) {
       setError(e?.message || 'Failed to record sign-off.');
     } finally {
@@ -157,15 +171,21 @@ const App = () => {
 
   const handleCreateRemediation = async (control) => {
     setBusy(true);
+    setError('');
     setNotice('');
     try {
       const res = await invoke('createRemediationTask', {
         controlName: control.name,
         standardClause: control.standard,
       });
-      setNotice(`Created blocking remediation task ${res.createdKey} for "${control.name}".`);
+      if (res.duplicate) {
+        setNotice(`Remediation item ${res.createdKey} already exists for "${control.name}".`);
+      } else {
+        setNotice(`Created ${res.createdType || 'remediation'} ${res.createdKey} for "${control.name}".`);
+      }
+      await loadAudit();
     } catch (e) {
-      setError(e?.message || 'Failed to create remediation task.');
+      setError(e?.message || 'Failed to create remediation item.');
     } finally {
       setBusy(false);
     }
@@ -192,10 +212,10 @@ const App = () => {
 
   const head = {
     cells: [
-      { key: 'control', content: 'Regulatory Control' },
-      { key: 'standard', content: 'Standard / Clause' },
-      { key: 'status', content: 'Status' },
-      { key: 'evidence', content: 'Evidence & Action' },
+      { key: 'control', content: 'Regulatory Control', width: 24 },
+      { key: 'standard', content: 'Standard / Clause', width: 22 },
+      { key: 'status', content: 'Status', width: 12 },
+      { key: 'evidence', content: 'Evidence & Action', width: 42 },
     ],
   };
 
@@ -216,7 +236,7 @@ const App = () => {
         key: 'status',
         content: (
           <Lozenge appearance={c.passed ? 'success' : 'removed'} isBold>
-            {c.passed ? 'PASS' : 'MISSING'}
+            {c.passed ? 'PASS' : c.sodViolation ? 'SoD FAIL' : 'MISSING'}
           </Lozenge>
         ),
       },
@@ -237,12 +257,12 @@ const App = () => {
                     appearance="primary"
                     spacing="compact"
                     onClick={() => {
-                      setSignoffType({
-                        label: c.id === 'risk_classification'
-                          ? 'Risk & Safety Classification (IEC 62304)'
-                          : 'Peer Review Approved (SOC 2 CC8.1)',
-                        value: c.id === 'risk_classification' ? 'risk_classification' : 'peer_review',
-                      });
+                      const opts = {
+                        risk_classification: { label: 'Risk & Safety Classification (IEC 62304)', value: 'risk_classification' },
+                        peer_review: { label: 'Peer Review Approved (SOC 2 CC8.1 / SoD)', value: 'peer_review' },
+                        qa_verification: { label: 'QA Verification Passed (IEC 62304 Clause 5.7)', value: 'qa_verification' },
+                      };
+                      setSignoffType(opts[c.id] || opts.peer_review);
                       setSignoffModalOpen(true);
                     }}
                     isDisabled={busy}
@@ -256,7 +276,7 @@ const App = () => {
                   onClick={() => handleCreateRemediation(c)}
                   isDisabled={busy}
                 >
-                  Create Fix Task
+                  Create Fix Sub-task
                 </Button>
               </Inline>
             )}
@@ -288,18 +308,19 @@ const App = () => {
               <Lozenge appearance={gradeAppearance(audit.grade)} isBold>
                 {gradeLabel(audit.grade)}
               </Lozenge>
+              <Tag text={audit.safetyClass} color={audit.isClassC ? 'red' : 'purple'} />
             </Inline>
             <Inline space="space.100" alignBlock="center">
               <Text><Strong>{audit.score} / 100</Strong></Text>
-              <Badge appearance={audit.score >= 85 ? 'added' : audit.score >= 60 ? 'primary' : 'important'}>
-                {audit.missingControls.length} gaps
-              </Badge>
+              {audit.missingControls.length > 0 && (
+                <Badge appearance="important">{audit.missingControls.length} gaps</Badge>
+              )}
             </Inline>
           </Inline>
 
           <ProgressBar
             value={audit.score / 100}
-            appearance={audit.score >= 85 ? 'success' : 'default'}
+            appearance={audit.grade === 'AUDIT_READY' ? 'success' : 'default'}
             ariaLabel="Compliance readiness score"
           />
 
@@ -320,7 +341,7 @@ const App = () => {
               Link Confluence SOP
             </Button>
             <Button appearance="default" onClick={() => setSignoffModalOpen(true)} isDisabled={busy}>
-              Record Evidence Sign-off
+              Record Structured Sign-off
             </Button>
             <Button appearance="subtle" onClick={loadAudit} isDisabled={busy}>
               Re-evaluate
@@ -332,20 +353,20 @@ const App = () => {
       {/* Controls Matrix */}
       <DynamicTable head={head} rows={rows} isRankable={false} />
 
-      {/* Linked SOPs & Teamwork Graph Context */}
+      {/* Linked SOPs & Teamwork Graph Recommendations */}
       <Box xcss={cardStyle}>
-        <Stack space="space.100">
+        <Stack space="space.150">
           <Inline spread="space-between" alignBlock="center">
-            <Heading as="h4">Connected Procedures &amp; Teamwork Graph Context</Heading>
+            <Heading as="h4">Governing Procedures &amp; Teamwork Graph Context</Heading>
             <Lozenge appearance={audit.teamworkGraph?.status === 'connected' ? 'inprogress' : 'default'}>
               TWG: {audit.teamworkGraph?.status || 'active'}
             </Lozenge>
           </Inline>
           {audit.linkedSops?.length > 0 ? (
-            <Stack space="space.050">
+            <Stack space="space.075">
               {audit.linkedSops.map((sop, idx) => (
                 <Inline key={idx} space="space.100" alignBlock="center">
-                  <Tag text={sop.source} color="blue" />
+                  <Tag text={sop.source} color="green" />
                   {sop.url ? (
                     <Link href={sop.url} openNewTab>{sop.title}</Link>
                   ) : (
@@ -355,10 +376,30 @@ const App = () => {
               ))}
             </Stack>
           ) : (
-            <Text>No Confluence SOPs linked yet. Click "Link Confluence SOP" above to attach a governing procedure.</Text>
+            <Text>No governing Confluence SOP linked to this issue yet.</Text>
           )}
+
+          {audit.twgRecommendations?.length > 0 && (
+            <Stack space="space.075">
+              <Text><Strong>Teamwork Graph Suggested SOPs (1-click attach):</Strong></Text>
+              {audit.twgRecommendations.slice(0, 3).map((rec, idx) => (
+                <Inline key={idx} spread="space-between" alignBlock="center">
+                  <Text>{rec.title}</Text>
+                  <Button
+                    appearance="subtle"
+                    spacing="compact"
+                    onClick={() => handleLinkSop(rec)}
+                    isDisabled={busy}
+                  >
+                    Attach SOP
+                  </Button>
+                </Inline>
+              ))}
+            </Stack>
+          )}
+
           <TagGroup>
-            <Tag text="IEC 62304" color="purple" />
+            <Tag text="IEC 62304 (4.3, 5.5, 5.7, 6.2, 8.2)" color="purple" />
             <Tag text="ISO/IEC 27001:2022" color="teal" />
             <Tag text="SOC 2 Type II CC8.1" color="green" />
           </TagGroup>
@@ -388,7 +429,7 @@ const App = () => {
                 {sopLoading ? (
                   <Spinner size="medium" />
                 ) : sopResults.length === 0 ? (
-                  <Text>No matching Confluence pages found. Try searching for "SOP" or leave blank.</Text>
+                  <Text>No matching Confluence SOP pages found. Try searching for "SOP" or leave blank.</Text>
                 ) : (
                   <Stack space="space.100">
                     {sopResults.map((p) => (
@@ -412,12 +453,12 @@ const App = () => {
         )}
       </ModalTransition>
 
-      {/* Record Sign-off Modal */}
+      {/* Record Structured Sign-off Modal */}
       <ModalTransition>
         {signoffModalOpen && (
           <Modal onClose={() => setSignoffModalOpen(false)}>
             <ModalHeader>
-              <ModalTitle>Record Regulatory Sign-off Evidence</ModalTitle>
+              <ModalTitle>Record Structured Regulatory Sign-off</ModalTitle>
             </ModalHeader>
             <ModalBody>
               <Stack space="space.150">
@@ -426,14 +467,26 @@ const App = () => {
                   value={signoffType}
                   onChange={(val) => setSignoffType(val)}
                   options={[
-                    { label: 'Peer Review Approved (SOC 2 CC8.1 / ISO 27001 A.8.25)', value: 'peer_review' },
+                    { label: 'Peer Review Approved (SOC 2 CC8.1 / SoD)', value: 'peer_review' },
                     { label: 'QA Verification Passed (IEC 62304 Clause 5.7)', value: 'qa_verification' },
                     { label: 'Risk & Safety Classification (IEC 62304 Clause 4.3)', value: 'risk_classification' },
                   ]}
                 />
+                {signoffType?.value === 'risk_classification' && (
+                  <Select
+                    label="IEC 62304 Software Safety Class"
+                    value={safetyClassOpt}
+                    onChange={(val) => setSafetyClassOpt(val)}
+                    options={[
+                      { label: 'Class A — Low Risk (No Injury Possible)', value: 'CLASS A' },
+                      { label: 'Class B — Medium Risk (Non-Serious Injury Possible)', value: 'CLASS B' },
+                      { label: 'Class C — High Risk (Death or Serious Injury Possible)', value: 'CLASS C' },
+                    ]}
+                  />
+                )}
                 <TextArea
-                  label="Objective Evidence / Test Report Reference"
-                  placeholder="e.g., Regression suite #491 passed (142/142 cases). Independent code review verified."
+                  label="Objective Evidence / Test Report Reference (min 10 chars)"
+                  placeholder="e.g., HIL boundary suite #491 passed 120/120 cases; max latency 138ms."
                   value={signoffNote}
                   onChange={(e) => setSignoffNote(e.target.value)}
                 />
@@ -442,7 +495,7 @@ const App = () => {
             <ModalFooter>
               <Button appearance="subtle" onClick={() => setSignoffModalOpen(false)}>Cancel</Button>
               <Button appearance="primary" onClick={handleRecordSignoff} isDisabled={busy}>
-                Save Audit Evidence
+                Save Structured Evidence
               </Button>
             </ModalFooter>
           </Modal>
