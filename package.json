@@ -1,12 +1,12 @@
 {
   "name": "auditpulse-forge",
-  "version": "1.0.0",
+  "version": "5.0.0",
   "main": "index.js",
   "license": "MIT",
   "private": true,
   "scripts": {
     "lint": "eslint src/**/*",
-    "test": "node tests/complianceEngine.test.mjs"
+    "test": "node --test tests/*.mjs"
   },
   "devDependencies": {
     "eslint": "^8.56.0",

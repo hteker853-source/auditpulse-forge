@@ -262,7 +262,7 @@ export function aggregateProjectAudit(projectKey, audits = [], threshold = 85) {
     releaseGateReason: !total
       ? 'No auditable changes found.'
       : notReady.length
-        ? `${notReady.length} of ${total} changes are not audit ready: ${notReady.slice(0, 6).map((a) => a.issueKey).join(', ')}${notReady.length > 6 ? '…' : ''}.`
+        ? `${notReady.length} of ${total} changes are not audit ready: ${notReady.slice(0, 6).map((a) => a.issueKey).join(', ')}${notReady.length > 6 ? ` and ${notReady.length - 6} more` : ''}.`
         : `All ${total} changes are audit ready.`,
     releaseGateThreshold: threshold,
     frameworkAverages,

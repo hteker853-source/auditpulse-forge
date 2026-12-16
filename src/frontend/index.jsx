@@ -28,7 +28,7 @@ import ForgeReconciler, {
   Textfield,
   xcss,
 } from '@forge/react';
-import { invoke } from '@forge/bridge';
+import { invoke, rovo } from '@forge/bridge';
 
 const cardStyle = xcss({
   backgroundColor: 'elevation.surface.raised',
@@ -61,6 +61,10 @@ const gradeLabel = (grade) => {
 };
 
 const App = () => {
+  const [rovoOn, setRovoOn] = useState(false);
+  useEffect(() => {
+    rovo.isEnabled().then(setRovoOn, () => setRovoOn(false));
+  }, []);
   const [audit, setAudit] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -353,6 +357,21 @@ const App = () => {
             <Button appearance="subtle" onClick={loadAudit} isDisabled={busy}>
               Re-evaluate
             </Button>
+            {rovoOn && (
+              <Button
+                appearance="default"
+                onClick={() =>
+                  rovo.open({
+                    type: 'forge',
+                    agentKey: 'auditpulse-compliance-agent',
+                    agentName: 'AuditPulse Compliance Auditor',
+                    prompt: `Is ${audit.issueKey} ready to ship? List what is missing and who can close each gap.`,
+                  })
+                }
+              >
+                Ask AuditPulse in Rovo
+              </Button>
+            )}
           </ButtonGroup>
         </Stack>
       </Box>

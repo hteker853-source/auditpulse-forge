@@ -23,7 +23,7 @@ import ForgeReconciler, {
   Textfield,
   xcss,
 } from '@forge/react';
-import { invoke } from '@forge/bridge';
+import { invoke, rovo } from '@forge/bridge';
 
 const cardStyle = xcss({
   backgroundColor: 'elevation.surface.raised',
@@ -51,6 +51,10 @@ const gradeAppearance = (grade) => {
 };
 
 const ProjectDashboard = () => {
+  const [rovoOn, setRovoOn] = useState(false);
+  useEffect(() => {
+    rovo.isEnabled().then(setRovoOn, () => setRovoOn(false));
+  }, []);
   const [summary, setSummary] = useState(null);
   const [spaces, setSpaces] = useState([]);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -264,7 +268,22 @@ const ProjectDashboard = () => {
         <Text>
           {summary.readyCount} of {summary.totalIssues} changes are audit-ready ({summary.totalMissingControls} control gap(s) remaining across IEC 62304, ISO 27001 A.8.32, and SOC 2 CC8.1).
         </Text>
-      </SectionMessage>
+        {rovoOn && (
+              <Button
+                appearance="default"
+                onClick={() =>
+                  rovo.open({
+                    type: 'forge',
+                    agentKey: 'auditpulse-compliance-agent',
+                    agentName: 'AuditPulse Compliance Auditor',
+                    prompt: `Can we ship project ${summary.projectKey}? Give the gate verdict, the blockers and the next steps.`,
+                  })
+                }
+              >
+                Ask AuditPulse in Rovo
+              </Button>
+            )}
+        </SectionMessage>
 
       {notice && (
         <SectionMessage appearance="confirmation" title="Action Completed">
