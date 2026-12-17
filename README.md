@@ -112,6 +112,18 @@ Teamwork Graph: not used. Related-page suggestions are not claimed; evidence com
 
 Scopes: read/write Jira work (including issue properties), read Jira users, app storage (gate threshold), read Confluence pages and labels, search Confluence, and write pages (only for the evidence pack).
 
+## Security & Privacy
+
+What we checked on 2026-12-17, and what we found:
+
+- **Network egress:** the app declares no external fetch domains. It talks only to Jira and Confluence through Forge's `asApp`/`asUser` APIs; nothing leaves Atlassian's infrastructure and no third-party service sees issue data.
+- **Scopes (least privilege):** `read/write:jira-work` (read issues, create remediation sub-tasks, store sealed sign-off properties), `read:jira-user` (show who signed), Confluence read scopes (find approved SOPs) and `write:page:confluence` (publish the evidence pack only on request), `storage:app` (gate threshold). No admin, delete or user-management scope is requested.
+- **Tamper resistance:** sign-offs are HMAC-SHA256 sealed with a key held in an encrypted Forge variable; forged or edited records are ignored (see `tests/seal.test.mjs` and `docs/evidence/tamper_test.txt`). The signing key is never logged or returned.
+- **Authorisation:** only project administrators can load sample data or change the gate; Rovo and MCP can read and create sub-tasks but cannot sign.
+- **Dependency scan (`npm audit --omit=dev`):** the `markdown-it` advisories were fixed with `npm audit fix`. One advisory remains (`prosemirror-view` XSS in paste handling), pulled in transitively by `@forge/react`; fixing it would downgrade the Forge UI package to a major version below the one we need. AuditPulse has no rich-text editor or paste handler, and UI Kit renders inside Atlassian's sandbox, so we judge it not reachable, but we list it rather than hide it.
+- **Secrets in git history:** scanned the full history for key/token/password assignments with a pattern search: no findings. The repository uses the GitHub noreply address for commits.
+- **Personal data:** the app stores only Atlassian account display names and ids in sign-off records, inside the customer's own Jira. Sample data uses invented names.
+
 ## Limits
 
 - AuditPulse supports audit preparation. It does not certify compliance, and clause references are navigation aids that your quality team should map to its own procedures.
