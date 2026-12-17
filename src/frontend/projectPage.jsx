@@ -115,7 +115,7 @@ const ProjectDashboard = () => {
     setNotice('');
     try {
       const r = await invoke('loadDemoScenario', { projectKey: summary?.projectKey });
-      setNotice(`Sample MedVantage scenario ready: ${r.total} changes (${r.created} newly created) and sample procedures in Confluence space ${r.space}. Sign-offs on them belong to clearly labelled sample reviewers.`);
+      setNotice(`Sample MedVantage scenario ready: ${r.total} changes (${r.created} newly created) and sample procedures in Confluence space ${r.space}. Sign-offs on them belong to clearly labelled sample reviewers. If fewer than ${r.total} rows show, press Refresh Scan: Jira indexes new issues within a few seconds.`);
       await loadDashboard();
     } catch (e) {
       setError(e?.message || 'Failed to load the sample scenario.');
@@ -300,6 +300,12 @@ const ProjectDashboard = () => {
             )}
         </SectionMessage>
 
+      {(summary.issues || []).some((i) => (i.signoffs || []).some((r) => r.demo)) && (
+        <SectionMessage appearance="information" title="Sample data on this page">
+          <Text>Some sign-offs here come from clearly labelled sample reviewers loaded by the demo scenario. They are not an audit trail.</Text>
+        </SectionMessage>
+      )}
+
       {notice && (
         <SectionMessage appearance="confirmation" title="Action Completed">
           <Text>{notice}</Text>
@@ -366,7 +372,12 @@ const ProjectDashboard = () => {
                 <Text>Create a Jira issue in project {summary.projectKey}, or open the “Audit Pack &amp; Gate Settings” tab and press “Load sample MedVantage scenario”.</Text>
               </SectionMessage>
             ) : (
-              <DynamicTable head={tableHead} rows={tableRows} />
+              <Stack space="space.150">
+                <DynamicTable head={tableHead} rows={tableRows} />
+                <Text>
+                  How scores work: five controls carry 15, 20, 25, 20 and 20 points (justification, risk classification, approved procedure, peer review, QA). A change is Audit Ready at the gate threshold or above (Class C needs 100), Blocked below 60 or when a record failed or breaks independence, otherwise Needs Evidence.
+                </Text>
+              </Stack>
             )}
           </Box>
         </TabPanel>

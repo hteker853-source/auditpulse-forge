@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { kvs } from '@forge/kvs';
+import { sealRecord, verifyRecord } from './seal';
 import api, { route } from '@forge/api';
 import {
   evaluateIssue,
@@ -48,9 +49,7 @@ const sealKey = () => {
   if (!k || k.length < 24) throw new Error('AuditPulse signing key is not configured; nothing can be signed or trusted.');
   return k;
 };
-const SEAL_FIELDS = ['id', 'type', 'verdict', 'safetyClass', 'downgradeApproved', 'evidenceRef', 'approverId', 'approverName', 'note', 'fingerprint', 'timestamp', 'demo'];
-export const sealRecord = (r, key = sealKey()) =>
-  crypto.createHmac('sha256', key).update(JSON.stringify(SEAL_FIELDS.map((f) => r[f] ?? null))).digest('hex');
+export { sealRecord };
 
 export async function getIssueSignoffs(issueKey) {
   const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${SIGNOFF_PROP}`);
@@ -59,13 +58,7 @@ export async function getIssueSignoffs(issueKey) {
   const list = (await res.json())?.value?.records;
   if (!Array.isArray(list)) return [];
   const key = sealKey();
-  return list.filter((r) => {
-    try {
-      return r?.seal && crypto.timingSafeEqual(Buffer.from(r.seal, 'hex'), Buffer.from(sealRecord(r, key), 'hex'));
-    } catch {
-      return false;
-    }
-  });
+  return list.filter((r) => verifyRecord(r, key));
 }
 
 export async function saveIssueSignoffs(issueKey, records) {
@@ -582,7 +575,7 @@ export async function loadDemoScenario(projectKey) {
   if (!spRes.ok) throw new Error(`Cannot list Confluence spaces: ${spRes.status}`);
   const spaces = (await spRes.json()).results || [];
   const space = spaces.find((s) => s.key === 'MEDCOMP') || spaces.find((s) => s.type === 'global') || spaces[0];
-  if (!space) throw new Error('No Confluence space is available for the sample procedures.');
+  if (!space) throw new Error('Create any Confluence space first (Confluence → Spaces → Create space), then press the button again. The sample procedures are written into it.');
   const origin = await siteOrigin(client);
   const sopUrls = [];
   for (const [title, html] of DEMO_SOPS) {

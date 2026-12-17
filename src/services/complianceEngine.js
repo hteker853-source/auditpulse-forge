@@ -89,9 +89,9 @@ function reviewEvidence(label, record, state) {
 
 /**
  * @param issue        Jira issue (REST v3 shape)
- * @param signoffs     chronological sign-off records from Forge storage
+ * @param signoffs     chronological sign-off records (sealed issue property, verified before they get here)
  * @param linkedPages  Confluence pages linked to the issue, resolved on this site: {id,title,url,labels}
- * @param relatedPages Teamwork Graph candidates — shown as suggestions, never scored
+ * @param relatedPages optional page suggestions — never scored (currently not populated; Teamwork Graph is not used)
  * @param threshold    minimum score for AUDIT_READY on non-Class-C changes (85–100)
  */
 export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedPages = [], threshold = 85 }) {
