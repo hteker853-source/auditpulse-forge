@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
-import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
+import api, { route } from '@forge/api';
 import {
   evaluateIssue,
   aggregateProjectAudit,
@@ -35,15 +35,58 @@ export async function checkProjectAdmin(projectKey) {
 
 const ISSUE_FIELDS = 'summary,description,status,priority,assignee,labels,attachment,project';
 
-/** Sign-off records live in app-private Forge storage, which users cannot write to directly. */
+/**
+ * Sign-off records live in a Jira issue property written by the app (asApp) and sealed with an
+ * HMAC key that only the app holds (Forge encrypted variable). Why not Forge storage: storage is
+ * per installation, so a Rovo/MCP call routed through the Confluence installation could not see
+ * what was signed in Jira. A user can edit issue properties by REST, but cannot forge a record:
+ * a record whose seal does not verify is ignored and counted as tampered.
+ */
+const SIGNOFF_PROP = 'auditpulse.signoffs';
+const sealKey = () => {
+  const k = process.env.AUDITPULSE_SIGNING_KEY;
+  if (!k || k.length < 24) throw new Error('AuditPulse signing key is not configured; nothing can be signed or trusted.');
+  return k;
+};
+const SEAL_FIELDS = ['id', 'type', 'verdict', 'safetyClass', 'downgradeApproved', 'evidenceRef', 'approverId', 'approverName', 'note', 'fingerprint', 'timestamp', 'demo'];
+export const sealRecord = (r, key = sealKey()) =>
+  crypto.createHmac('sha256', key).update(JSON.stringify(SEAL_FIELDS.map((f) => r[f] ?? null))).digest('hex');
+
 export async function getIssueSignoffs(issueKey) {
-  const list = await kvs.get(`audit:signoffs:${issueKey}`);
-  return Array.isArray(list) ? list : [];
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${SIGNOFF_PROP}`);
+  if (res.status === 404) return [];
+  if (!res.ok) throw new Error(`Cannot read sign-offs of ${issueKey}: ${res.status}`);
+  const list = (await res.json())?.value?.records;
+  if (!Array.isArray(list)) return [];
+  const key = sealKey();
+  return list.filter((r) => {
+    try {
+      return r?.seal && crypto.timingSafeEqual(Buffer.from(r.seal, 'hex'), Buffer.from(sealRecord(r, key), 'hex'));
+    } catch {
+      return false;
+    }
+  });
 }
 
+export async function saveIssueSignoffs(issueKey, records) {
+  const key = sealKey();
+  const sealed = records.slice(-40).map((r) => ({ ...r, seal: sealRecord(r, key) }));
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${SIGNOFF_PROP}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ records: sealed }),
+  });
+  if (!res.ok) throw new Error(`Could not store the sign-off for ${issueKey}: ${res.status}`);
+}
+
+/** The gate threshold stays in Forge storage (per installation): project properties would need a wider scope. */
 export async function getThreshold(projectKey) {
   const cfg = await kvs.get(`audit:config:${projectKey}`);
   return Math.max(85, Math.min(100, Number(cfg?.releaseGateThreshold) || 85));
+}
+
+export async function setThreshold(projectKey, releaseGateThreshold) {
+  await kvs.set(`audit:config:${projectKey}`, { releaseGateThreshold });
 }
 
 async function mapLimit(items, limit, fn) {
@@ -236,7 +279,7 @@ export async function recordEvidenceSignoff(issueKey, evidenceType, note, { safe
     fingerprint: changeFingerprint(issue),
     timestamp: new Date().toISOString(),
   };
-  await kvs.set(`audit:signoffs:${issueKey}`, [...existing, record].slice(-100));
+  await saveIssueSignoffs(issueKey, [...existing, record]);
 
   // A readable trace in the issue history. The comment itself is never counted as evidence.
   const label = { peer_review: 'Peer review', qa_verification: 'QA verification', risk_classification: `Risk classification ${record.safetyClass}` }[evidenceType];
@@ -605,7 +648,7 @@ export async function loadDemoScenario(projectKey) {
     if (it.steps.includes('peer')) records.push(rec('peer_review', DEMO_REVIEWERS.peer, { note: 'Independent code and design review completed (sample).' }, 200));
     if (it.steps.includes('qa')) records.push(rec('qa_verification', DEMO_REVIEWERS.qa, { evidenceRef: it.ref, note: 'Verification run passed against the acceptance criteria (sample).' }, 100));
     if (it.steps.includes('qafail')) records.push(rec('qa_verification', DEMO_REVIEWERS.qa, { verdict: 'FAIL', note: 'Boundary test failed: ceiling exceeded at 22 U/hr (sample).' }, 60));
-    if (records.length) await kvs.set(`audit:signoffs:${key}`, records);
+    if (records.length) await saveIssueSignoffs(key, records);
   }
   return { created, total: DEMO_ISSUES.length, space: space.key };
 }

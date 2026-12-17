@@ -1,5 +1,4 @@
 import Resolver from '@forge/resolver';
-import { kvs } from '@forge/kvs';
 import {
   auditSingleIssue,
   auditProject,
@@ -11,6 +10,7 @@ import {
   listConfluenceSpaces,
   publishConfluenceAuditPack,
   loadDemoScenario,
+  setThreshold,
 } from '../services/atlassianClient';
 
 const resolver = new Resolver();
@@ -87,7 +87,7 @@ resolver.define('saveProjectConfig', async ({ context, payload }) => {
     throw new Error('Only Jira Project Administrators can modify Release Gate thresholds.');
   }
   const threshold = Math.max(85, Math.min(100, Number(payload?.releaseGateThreshold || 85)));
-  await kvs.set(`audit:config:${projectKey}`, { releaseGateThreshold: threshold });
+  await setThreshold(projectKey, threshold);
   return auditProject(projectKey);
 });
 
