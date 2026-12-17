@@ -4,6 +4,8 @@
 
 Release audits fail on a familiar gap: the ticket says *"QA passed"*, and nobody can show who verified what, against which version of the change, or whether that person was independent. AuditPulse replaces that comment with a signed record, and can stop the Jira transition until the record exists.
 
+**Demo video (2.5 min, includes a live recording of an external MCP client): https://youtu.be/9RN1Z7GyWFY**
+
 ![Release gate across a project](docs/screenshots/v6_release_gate.png)
 
 ## What makes a control pass
