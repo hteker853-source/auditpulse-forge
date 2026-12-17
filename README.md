@@ -31,13 +31,15 @@ And the rules that stop the usual workarounds:
 
 | MVD-7 blocked (Class C, no SOP, failed QA) | MVD-4 needs evidence | MVD-1 audit ready (Class C, two reviewers) |
 |---|---|---|
-| ![Blocked](docs/screenshots/v6_panel_blocked.png) | ![Needs evidence](docs/screenshots/v6_panel_needs_evidence.png) | ![Ready](docs/screenshots/v6_panel_classc_ready.png) |
+| ![Blocked](docs/screenshots/v7_panel_blocked_masked.png) | ![Needs evidence](docs/screenshots/v7_panel_needs_evidence_masked.png) | ![Ready](docs/screenshots/v7_panel_audit_ready_masked.png) |
 
 ## The gate that actually blocks
 
-`AuditPulse release gate` is a Jira **workflow validator** backed by a Forge function. Add it to any transition. It evaluates the issue live on every attempt and fails closed:
+`AuditPulse release gate` is a Jira **workflow validator** backed by a Forge function. Add it to any transition of a **company-managed** project (Atlassian does not offer workflow validators in team-managed projects, which is why the panel demo above runs in a team-managed space and the blocked transition below was recorded in a company-managed one). It evaluates the issue live on every attempt and fails closed. This is the real Jira message, shown when someone drags MED-1 to Done:
 
-> AuditPulse release gate: MVD-7 is not audit ready (35/100). Missing: Approved Procedure Linked, Independent Peer Review, QA Verification.
+![Transition failed: AuditPulse release gate](docs/screenshots/v7_gate_blocks_transition.png)
+
+> AuditPulse release gate: MED-1 is not audit ready (40/100). Missing: Risk & Safety Classification, Independent Peer Review, QA Verification.
 
 This applies to the board, the issue view and the REST API alike.
 
