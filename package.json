@@ -5,7 +5,7 @@
   "license": "MIT",
   "private": true,
   "scripts": {
-    "lint": "eslint src/**/*",
+    "lint": "eslint \"src/**/*.{js,jsx}\"",
     "test": "node --test tests/*.mjs"
   },
   "devDependencies": {

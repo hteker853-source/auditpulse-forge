@@ -123,3 +123,20 @@ test('suggested pages never add to the score', () => {
   assert.equal(control(r, 'sop_linkage').passed, false);
   assert.equal(r.suggestedPages.length, 1);
 });
+
+test('four-eyes: peer review and QA by the same person never pass, for every safety class', () => {
+  const i = issue({ labels: [] });
+  const same = [sign(i, 'risk_classification', { safetyClass: 'CLASS B' }), sign(i, 'peer_review', { approverId: 'x', approverName: 'X' }), sign(i, 'qa_verification', { approverId: 'x', approverName: 'X' })];
+  const r = evaluateIssue({ issue: i, signoffs: same, linkedPages: sop });
+  assert.notEqual(r.grade, 'AUDIT_READY');
+  assert.match(control(r, 'qa_verification').evidence, /two different people/);
+});
+
+test('records from the sample-data loader count only on issues labelled auditpulse-demo', () => {
+  const plain = issue({ labels: [] });
+  const demo = allSigned(plain).map((r) => ({ ...r, demo: true }));
+  assert.notEqual(evaluateIssue({ issue: plain, signoffs: demo, linkedPages: sop }).grade, 'AUDIT_READY');
+  const labelled = issue({ labels: ['auditpulse-demo'] });
+  const demo2 = allSigned(labelled).map((r) => ({ ...r, demo: true }));
+  assert.equal(evaluateIssue({ issue: labelled, signoffs: demo2, linkedPages: sop }).grade, 'AUDIT_READY');
+});

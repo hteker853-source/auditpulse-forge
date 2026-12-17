@@ -310,6 +310,11 @@ const App = () => {
         </SectionMessage>
       )}
 
+      {audit.chainBroken && (
+        <SectionMessage appearance="error" title="Evidence history was tampered with">
+          <Text>The stored sign-offs of this change do not verify (edited, reordered or truncated). All of its evidence is ignored until it is signed again; the old history was kept for the administrator.</Text>
+        </SectionMessage>
+      )}
       {/* Header Score Card */}
       <Box xcss={cardStyle}>
         <Stack space="space.150">

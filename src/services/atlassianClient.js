@@ -68,22 +68,41 @@ const keyFor = (kid) => {
 };
 export { sealRecord };
 
-export async function getIssueSignoffs(issueKey) {
+/** Reads and verifies the sign-off chain. `broken` is true when the stored history was tampered with. */
+export async function readSignoffs(issueKey) {
   const res = await withRetry(api.asApp()).requestJira(route`/rest/api/3/issue/${issueKey}/properties/${SIGNOFF_PROP}`);
-  if (res.status === 404) return [];
+  if (res.status === 404) return { records: [], broken: false, raw: null };
   if (!res.ok) throw new Error(`Cannot read sign-offs of ${issueKey}: ${res.status}`);
   const list = (await res.json())?.value?.records;
   sealKey(); // fail closed when the key is missing
   const { ok, records } = verifyChain(issueKey, list, keyFor);
-  if (!ok) console.warn(`[AuditPulse] sign-off chain of ${issueKey} is broken; all its evidence is ignored.`);
-  if (!ok) return records;
+  if (!ok) {
+    console.warn(`[AuditPulse] sign-off chain of ${issueKey} is broken; all its evidence is ignored.`);
+    return { records: [], broken: true, raw: list };
+  }
   // Anchor kept in app storage (not in the Jira property): detects deletion of the newest records.
   const head = await kvs.get(`audit:head:${issueKey}`);
   if (head && (records.length < head.seq || records[head.seq - 1]?.seal !== head.seal)) {
     console.warn(`[AuditPulse] sign-off history of ${issueKey} was truncated or replaced; its evidence is ignored.`);
-    return [];
+    return { records: [], broken: true, raw: list };
   }
-  return records;
+  return { records, broken: false, raw: list };
+}
+
+export async function getIssueSignoffs(issueKey) {
+  return (await readSignoffs(issueKey)).records;
+}
+
+/** Keeps a copy of a tampered history so a later sign-off cannot silently erase the trace. */
+async function quarantine(issueKey, raw) {
+  const prop = `${SIGNOFF_PROP}.quarantine`;
+  const cur = await withRetry(api.asApp()).requestJira(route`/rest/api/3/issue/${issueKey}/properties/${prop}`);
+  const entries = cur.ok ? ((await cur.json())?.value?.entries || []) : [];
+  entries.push({ at: new Date().toISOString(), raw });
+  const put = await withRetry(api.asApp()).requestJira(route`/rest/api/3/issue/${issueKey}/properties/${prop}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ entries: entries.slice(-5) }),
+  });
+  if (!put.ok) throw new Error(`The evidence history of ${issueKey} is broken and could not be quarantined (${put.status}); nothing was signed.`);
 }
 
 export async function saveIssueSignoffs(issueKey, records) {
@@ -164,11 +183,12 @@ async function fetchLinkedPages(client, issueKey, origin) {
 }
 
 async function evaluateFetched(client, issue, origin, threshold) {
-  const [signoffs, linkedPages] = await Promise.all([
-    getIssueSignoffs(issue.key),
+  const [chain, linkedPages] = await Promise.all([
+    readSignoffs(issue.key),
     fetchLinkedPages(client, issue.key, origin),
   ]);
-  return evaluateIssue({ issue, signoffs, linkedPages, threshold });
+  const audit = evaluateIssue({ issue, signoffs: chain.records, linkedPages, threshold });
+  return chain.broken ? { ...audit, chainBroken: true } : audit;
 }
 
 async function fetchIssue(client, issueKey) {
@@ -278,7 +298,9 @@ export async function recordEvidenceSignoff(rawIssueKey, evidenceType, note, { s
     throw new Error('Segregation of duties: the assignee cannot sign off their own change.');
   }
 
-  const existing = await getIssueSignoffs(issueKey);
+  const chain = await readSignoffs(issueKey);
+  if (chain.broken && chain.raw) await quarantine(issueKey, chain.raw);
+  const existing = chain.records;
   let downgradeApproved = false;
   if (evidenceType === 'risk_classification') {
     const current = resolveSafetyClass(existing, issue.fields.labels);

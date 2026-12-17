@@ -106,3 +106,16 @@ test('rollback anchor does not disturb normal appends', async () => {
   await sign(); await sign('qa_verification', { evidenceRef: 'TR-1' }); await sign('risk_classification', { safetyClass: 'CLASS B' });
   assert.equal((await client.getIssueSignoffs('MVD-1')).length, 3);
 });
+
+test('a broken history is quarantined before a new sign-off, and the audit flags it', async () => {
+  const quarantined = [];
+  mock.on('PUT', /\/properties\/auditpulse\.signoffs\.quarantine$/, (p, o) => { quarantined.push(JSON.parse(o.body)); return json(200, {}); });
+  mock.on('GET', /\/properties\/auditpulse\.signoffs\.quarantine$/, () => json(404, {}));
+  await sign(); await sign('qa_verification', { evidenceRef: 'TR-1' });
+  props.records[0].verdict = 'FAIL';                       // tamper
+  const audit = await client.auditSingleIssue('MVD-1');
+  assert.equal(audit.chainBroken, true);
+  await sign('peer_review');                               // new sign-off on a broken history
+  assert.equal(quarantined.length, 1); assert.equal(quarantined[0].entries[0].raw.length, 2);
+  assert.equal(props.records.length, 1);                   // fresh chain
+});

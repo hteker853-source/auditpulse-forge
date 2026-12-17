@@ -98,6 +98,8 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
   const fields = issue?.fields || {};
   const description = extractAdfText(fields.description);
   const labels = (fields.labels || []).map((l) => String(l).toLowerCase());
+  // Records written by the sample-data loader only count on issues that carry the demo label.
+  signoffs = (signoffs || []).filter((r) => !r.demo || labels.includes('auditpulse-demo'));
   const assigneeId = fields.assignee?.accountId || null;
   const fingerprint = changeFingerprint(issue);
   const safetyClass = resolveSafetyClass(signoffs, labels);
@@ -132,8 +134,8 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
   if (qaResult.passed && !String(qa.evidenceRef || '').trim()) {
     qaResult = { passed: false, evidence: 'QA sign-off does not name a test report or run.' };
   }
-  if (qaResult.passed && isClassC && peerResult.passed && qa.approverId === peer.approverId) {
-    qaResult = { passed: false, evidence: 'Class C requires two different people: peer review and QA were signed by the same person.' };
+  if (qaResult.passed && peerResult.passed && qa.approverId === peer.approverId) {
+    qaResult = { passed: false, evidence: 'Peer review and QA must be two different people (four-eyes): both were signed by the same person.' };
   }
   if (qaResult.passed) qaResult.evidence += ` [evidence: ${qa.evidenceRef}]`;
 

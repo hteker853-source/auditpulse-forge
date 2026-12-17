@@ -109,7 +109,7 @@ A free Jira developer site has room for the two or three users needed to see the
 
 ```bash
 npm install
-npm test                      # 54 tests (Node >= 22): engine, seal chain, client, validator, resolvers, retry, manifest
+npm test                      # 57 tests (Node >= 22): engine, seal chain, client, validator, resolvers, retry, manifest
 forge deploy -e development
 forge install -e development  # once for Jira, once for Confluence
 ```
@@ -128,25 +128,14 @@ Checked on 2026-12-17 against WCAG 2.0/2.1/2.2 A and AA rules with axe-core 4.x,
 
 ## Security & Privacy
 
-What we checked on 2026-12-17, and what we found:
+No external network egress (enforced by a manifest test) · least-privilege scopes (no admin or delete scope) · HMAC-sealed, chained sign-offs with a rollback anchor, a quarantine copy of any tampered history, and four-eyes (peer review and QA by different people, never the assignee) · input validation on every key and text field · 8 high `npm audit` findings, all one transitive `prosemirror-view` advisory inside Forge UI packages, listed rather than hidden · secret scan of the full git history: no findings.
 
-- **Network egress:** the app declares no external fetch domains. It talks only to Jira and Confluence through Forge's `asApp`/`asUser` APIs; nothing leaves Atlassian's infrastructure and no third-party service sees issue data.
-- **Scopes (least privilege):** `read/write:jira-work` (read issues, create remediation sub-tasks, store sealed sign-off properties), `read:jira-user` (show who signed), Confluence read scopes (find approved SOPs) and `write:page:confluence` (publish the evidence pack only on request), `storage:app` (gate threshold). No admin, delete or user-management scope is requested.
-- **Tamper resistance:** sign-offs are HMAC-SHA256 sealed with a key held in an encrypted Forge variable; forged or edited records are ignored (see `tests/seal.test.mjs` and `docs/evidence/tamper_test.txt`). The signing key is never logged or returned.
-- **Evidence chain (replay and rollback):** every sealed record also covers the issue key, a sequence number, the previous record's seal and a key id. A record copied to another issue, an edited record, a reordered list or a record deleted from the middle breaks the chain, and then *all* evidence of that issue is ignored (fail closed, tested). **Rollback anchor:** after every write the app stores the chain head (length and last seal) in its own app storage, outside the Jira property. If the property is later truncated (for example the newest FAIL is deleted) or replaced by an older valid chain, the head no longer matches and all evidence of that issue is ignored (tested). **Remaining limit:** a person with access to the app's own storage (the app developer or a Forge admin tool, not a Jira user) could also rewrite that anchor, and issues sealed before this anchor existed (none in the demo after re-seeding) have no head until their next write.
-- **Key rotation:** records carry a key id (`AUDITPULSE_KEY_ID`, default `k1`). To rotate, set the new key and a new id, and keep the old key as `AUDITPULSE_SIGNING_KEY_PREV` with `AUDITPULSE_KEY_ID_PREV`; old records verify until they are re-sealed by the next sign-off.
-- **Concurrent signers:** the property is re-read after writing and the write is retried if another sign-off landed at the same moment (tested). Jira has no compare-and-set on properties, so this narrows the race rather than removing it.
-- **Input validation:** issue and project keys are validated against Jira's key format before they reach JQL or a REST path; control names and notes are length-capped and stripped of control characters; the gate threshold is clamped to 85-100. Rovo/MCP write actions check the caller's own Jira permission (`CREATE_ISSUES` for remediation sub-tasks, project administrator for publishing the evidence pack).
-- **Scope justification:** `read:jira-work` read issues, links, attachments; `write:jira-work` create remediation sub-tasks, remote links, comments and the sealed property; `read:jira-user` show who signed; `read:confluence-content.all`, `read:page:confluence`, `read:space:confluence`, `read:confluence-space.summary`, `search:confluence`, `read:label:confluence` find and verify approved SOPs (Forge needs both the classic and the granular names for the REST v1 search and the v2 page endpoints we call); `write:confluence-content` and `write:page:confluence` publish the evidence pack; `storage:app` keeps the gate threshold. Narrowing scopes would force every install to re-consent, so we keep them and list them here.
-- **Authorisation:** only project administrators can load sample data or change the gate; Rovo and MCP can read and create sub-tasks but cannot sign.
-- **Dependency scan (`npm audit --omit=dev`):** the `markdown-it` advisories were fixed with `npm audit fix`. One advisory remains (`prosemirror-view` XSS in paste handling), pulled in transitively by `@forge/react`; fixing it would downgrade the Forge UI package to a major version below the one we need. AuditPulse has no rich-text editor or paste handler, and UI Kit renders inside Atlassian's sandbox, so we judge it not reachable, but we list it rather than hide it.
-- **Secrets in git history:** scanned the full history for key/token/password assignments with a pattern search: no findings. The repository uses the GitHub noreply address for commits.
-- **Personal data:** the app stores only Atlassian account display names and ids in sign-off records, inside the customer's own Jira. Sample data uses invented names.
+Every check, the trust model and the known gaps (one key per deployment, assignee changes, evidence-pack digest is only a hint) are in [docs/SECURITY.md](docs/SECURITY.md); a draft privacy statement is in [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Limits
 
 - The gate threshold is stored per installation (Forge storage), so a Confluence installation of the app does not see a threshold set from Jira; sign-offs are not affected because they live in Jira issue properties.
-- Jira calls have no retry/backoff beyond what Forge provides; a project scan stops after about 300 changes and then fails the gate rather than passing on partial data.
+- A project scan stops after about 300 changes and then fails the gate rather than passing on partial data.
 - Tests run the real client code against an in-memory fake of Jira (tests/helpers); they do not call a live Jira. The workflow validator and the resolvers are tested against the same fake; the Rovo/MCP action handlers have no direct tests (they call the same service functions and were exercised live, see docs/evidence). The client retries HTTP 429/502/503/504 and network errors up to three times with a bounded backoff (src/services/retry.js).
 - The CI workflow is in docs/ci/github-actions-ci.yml (the push token cannot create workflow files); copy it to .github/workflows/ to enable it.
 
@@ -154,6 +143,8 @@ What we checked on 2026-12-17, and what we found:
 - It does not judge the *content* of a test report; it records who accepted it and when.
 - Project scans cover up to 300 changes; beyond that the gate fails rather than guess.
 - The signature fingerprint covers summary and description, not attachments or linked code.
+- Default gate threshold is 85, so a Class A/B change can be audit ready while only the 15-point Change Justification is missing; set the threshold to 100 for a strict gate (Class C always needs 100).
+- No real user or auditor has used the app yet; all numbers and records in the demo are sample data.
 
 ## License
 
