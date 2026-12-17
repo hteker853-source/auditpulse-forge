@@ -369,13 +369,17 @@ const ProjectDashboard = () => {
           <Box paddingBlockStart="space.200">
             {summary.issues.length === 0 ? (
               <SectionMessage appearance="information" title="No Auditable Issues Found">
-                <Text>Create a Jira issue in project {summary.projectKey}, or open the “Audit Pack &amp; Gate Settings” tab and press “Load sample MedVantage scenario”.</Text>
+                <Stack space="space.100">
+                  <Text>Start in three steps: 1. Load the sample scenario (or create a Jira issue). 2. Assign a change to someone, link an approved Confluence procedure. 3. Have a second person record the sign-offs; the assignee cannot sign their own change.</Text>
+                  <Button appearance="primary" onClick={handleLoadDemo} isDisabled={busy || !isAdmin}>Load sample MedVantage scenario</Button>
+                  {!isAdmin ? <Text>Only Jira Project Administrators can load the sample scenario.</Text> : null}
+                </Stack>
               </SectionMessage>
             ) : (
               <Stack space="space.150">
                 <DynamicTable head={tableHead} rows={tableRows} />
                 <Text>
-                  How scores work: five controls carry 15, 20, 25, 20 and 20 points (justification, risk classification, approved procedure, peer review, QA). A change is Audit Ready at the gate threshold or above (Class C needs 100), Blocked below 60 or when a record failed or breaks independence, otherwise Needs Evidence.
+                  How scores work: five controls carry 15, 20, 25, 20 and 20 points (justification, risk classification, approved procedure, peer review, QA). The project gate has no average: it passes only when every change is Audit Ready. A change is Audit Ready when its score reaches the gate threshold (default 85, set by a project admin; Class C needs 100), Blocked below 60 or when a record failed or breaks independence, otherwise Needs Evidence.
                 </Text>
               </Stack>
             )}

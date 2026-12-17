@@ -32,13 +32,6 @@ modules:
       description: Blocks the transition until the change has signed, independent review and QA evidence and an approved procedure.
       function: validateRelease
 
-  trigger:
-    - key: auditpulse-issue-trigger
-      function: issueTriggerHandler
-      events:
-        - avi:jira:created:issue
-        - avi:jira:updated:issue
-
   rovo:agent:
     - key: auditpulse-compliance-agent
       name: AuditPulse Compliance Auditor
@@ -127,8 +120,6 @@ modules:
       handler: index.validateReleaseTransition
     - key: resolver
       handler: index.handler
-    - key: issueTriggerHandler
-      handler: index.issueTriggerHandler
     - key: rovoEvaluateIssue
       handler: index.rovoEvaluateIssue
     - key: rovoEvaluateProject

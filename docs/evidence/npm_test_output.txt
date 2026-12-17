@@ -1,0 +1,65 @@
+
+> auditpulse-forge@5.0.0 test
+> node --test tests/*.mjs
+
+[AuditPulse] sign-off chain of MVD-1 is broken; all its evidence is ignored.
+[AuditPulse] sign-off chain of MVD-1 is broken; all its evidence is ignored.
+✔ a valid sign-off is stored as a sealed, chained record bound to the issue (7.730877ms)
+✔ segregation of duties: the assignee cannot sign their own change (1.012692ms)
+✔ input rules: short note, bad verdict, unknown type, missing QA reference, bad key (0.479474ms)
+✔ lowering the safety class needs a project administrator; raising does not (2.979444ms)
+✔ tampering with the stored property: edited, moved or truncated-in-the-middle records are ignored (4.120269ms)
+✔ a lost update is retried so a sign-off is never silently dropped (1.039592ms)
+✔ without a signing key nothing is signed and nothing is trusted (0.395725ms)
+✔ write actions check the caller's own permissions (1.14267ms)
+✔ threshold: only a project admin may change it, and it is clamped (0.295705ms)
+✔ foreign or malformed SOP links do not resolve to a page id (0.458294ms)
+(node:4133229) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/complianceEngine.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/gh/yarisma-projeleri/codegeist/auditpulse/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ fully evidenced Class C change is audit ready (4.152181ms)
+✔ free text, attachments and sub-task titles never pass a control (0.36174ms)
+✔ a later FAIL revokes an earlier PASS and blocks (0.509441ms)
+✔ editing the change after approval voids the signatures (0.545722ms)
+✔ assignee cannot approve their own change, peer or QA (0.498892ms)
+✔ unassigned change cannot show independence (2.020665ms)
+✔ Class C needs two different reviewers (0.327674ms)
+✔ QA without a named test report does not pass (0.282769ms)
+✔ a linked page only counts when it carries an SOP label (0.741755ms)
+✔ Class C is never downgraded without an approved downgrade (0.502399ms)
+✔ prose never sets a safety class (0.285956ms)
+✔ release gate fails if any single change is not ready, whatever the average (0.551713ms)
+✔ suggested pages never add to the score (0.185263ms)
+(node:4133235) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/inputs.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/gh/yarisma-projeleri/codegeist/auditpulse/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ issue and project keys are normalised and strictly validated (1.722486ms)
+✔ threshold is clamped to 85..100 and NaN falls back to 85 (0.214138ms)
+✔ cleanText strips control characters and caps the length (0.246008ms)
+✔ no Rovo action or MCP tool can sign: only the four read/remediate/publish handlers are exposed (1.61473ms)
+✔ the app declares no external egress and no delete/admin scopes (0.31435ms)
+(node:4133241) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/seal.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/gh/yarisma-projeleri/codegeist/auditpulse/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ a sealed record verifies, also after a JSON round trip (2.596543ms)
+✔ changing any covered field invalidates the seal (0.871944ms)
+✔ forged, missing, malformed and wrong-key seals are all rejected (0.315692ms)
+✔ without a proper key nothing can be sealed and nothing verifies (0.648918ms)
+✔ an intact chain verifies and survives a JSON round trip (0.62419ms)
+✔ a record copied to another issue breaks the chain (replay) (0.261569ms)
+✔ deleting a record from the middle, or reordering, breaks the chain (rollback) (0.421915ms)
+✔ a broken chain yields no records at all (fail closed), a forged extra record too (1.105119ms)
+✔ known limit: dropping the newest records leaves a valid shorter chain (0.492379ms)
+✔ key rotation: records sealed under an older key id still verify; unknown key ids do not (0.348794ms)
+✔ re-sealing an existing chain after appending keeps it valid; the size limit is enforced (0.446742ms)
+ℹ tests 39
+ℹ suites 0
+ℹ pass 39
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 159.132003

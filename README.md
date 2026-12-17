@@ -25,7 +25,7 @@ And the rules that stop the usual workarounds:
 - **Segregation of duties.** The assignee cannot sign their own peer review or QA.
 - **Class C needs two people.** Peer review and QA must be signed by different reviewers, and every control must pass.
 - **The safety class cannot be quietly lowered.** Only a project administrator can downgrade it, and the downgrade is recorded.
-- **No averaging.** The project gate passes only when *every* change is audit ready. If a scan is truncated, the gate fails.
+- **No averaging.** The project gate passes only when *every* change is audit ready. A change is audit ready when its own score reaches the gate threshold (default 85, adjustable by a project admin; Class C needs 100 and two reviewers). The 0-100 number ranks gaps; it never lets a strong change cover for a weak one. If a scan is truncated, the gate fails.
 
 | MVD-7 blocked (Class C, no SOP, failed QA) | MVD-4 needs evidence | MVD-1 audit ready (Class C, two reviewers) |
 |---|---|---|
@@ -142,6 +142,11 @@ What we checked on 2026-12-17, and what we found:
 - **Personal data:** the app stores only Atlassian account display names and ids in sign-off records, inside the customer's own Jira. Sample data uses invented names.
 
 ## Limits
+
+- The gate threshold is stored per installation (Forge storage), so a Confluence installation of the app does not see a threshold set from Jira; sign-offs are not affected because they live in Jira issue properties.
+- Jira calls have no retry/backoff beyond what Forge provides; a project scan stops after about 300 changes and then fails the gate rather than passing on partial data.
+- Tests run the real client code against an in-memory fake of Jira (tests/helpers); they do not call a live Jira. The Rovo/MCP handlers, resolvers and workflow validator have no direct tests yet; they were exercised live on the demo site (docs/evidence).
+- The CI workflow is in docs/ci/github-actions-ci.yml (the push token cannot create workflow files); copy it to .github/workflows/ to enable it.
 
 - AuditPulse supports audit preparation. It does not certify compliance, and clause references are navigation aids that your quality team should map to its own procedures.
 - It does not judge the *content* of a test report; it records who accepted it and when.

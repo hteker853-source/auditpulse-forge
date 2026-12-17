@@ -10,25 +10,6 @@ export { validateReleaseTransition } from './validator';
 export { handler };
 
 /**
- * Automatic Jira event trigger: re-evaluates compliance whenever an issue is created or updated
- * and keeps Forge KVS synchronized in real time.
- */
-export const issueTriggerHandler = async (event) => {
-  const issueKey = event?.issue?.key;
-  if (!issueKey) return { ok: false, reason: 'No issue key in event' };
-  try {
-    const result = await auditSingleIssue(issueKey, { useAsApp: true });
-    console.log(
-      `[AuditPulse Trigger] ${event?.eventType} ${issueKey} -> score=${result.score} grade=${result.grade} missing=${result.missingControls.length}`
-    );
-    return { ok: true, issueKey, score: result.score, grade: result.grade };
-  } catch (err) {
-    console.error(`[AuditPulse Trigger Error] ${issueKey}:`, err?.message);
-    return { ok: false, error: err?.message };
-  }
-};
-
-/**
  * Rovo Agent & Atlassian MCP Tool 1: Evaluate a single Jira issue.
  */
 export const rovoEvaluateIssue = async (payload) => {
