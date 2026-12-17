@@ -25,9 +25,9 @@ And the rules that stop the usual workarounds:
 - **Signatures are bound to the change.** Each one stores a fingerprint of the summary and description. Edit either and the signature is void.
 - **A later FAIL revokes an earlier PASS** and blocks the change.
 - **Segregation of duties.** The assignee cannot sign their own peer review or QA.
-- **Class C needs two people.** Peer review and QA must be signed by different reviewers, and every control must pass.
+- **Four eyes for every class.** Peer review and QA must be signed by different reviewers; Class C also needs every control to pass.
 - **The safety class cannot be quietly lowered.** Only a project administrator can downgrade it, and the downgrade is recorded.
-- **No averaging.** The project gate passes only when *every* change is audit ready. A change is audit ready when its own score reaches the gate threshold (default 85, adjustable by a project admin; Class C needs 100 and two reviewers). The 0-100 number ranks gaps; it never lets a strong change cover for a weak one. If a scan is truncated, the gate fails.
+- **No averaging.** The project gate passes only when *every* change is audit ready. A change is audit ready when its own score reaches the gate threshold (default 100; a project admin may lower it to 85 for Class A/B; Class C always needs 100 and two reviewers). The 0-100 number ranks gaps; it never lets a strong change cover for a weak one. If a scan is truncated, the gate fails.
 
 | MVD-7 blocked (Class C, no SOP, failed QA) | MVD-4 needs evidence | MVD-1 audit ready (Class C, two reviewers) |
 |---|---|---|
@@ -145,7 +145,7 @@ Every check, the trust model and the known gaps (one key per deployment, assigne
 - It does not judge the *content* of a test report; it records who accepted it and when.
 - Project scans cover up to 300 changes; beyond that the gate fails rather than guess.
 - The signature fingerprint covers summary and description, not attachments or linked code.
-- Default gate threshold is 85, so a Class A/B change can be audit ready while only the 15-point Change Justification is missing; set the threshold to 100 for a strict gate (Class C always needs 100).
+- The default gate threshold is 100 (strict). A project admin may lower it to as little as 85, which lets a Class A/B change be audit ready while only the 15-point Change Justification is missing; Class C always needs 100.
 - No real user or auditor has used the app yet; all numbers and records in the demo are sample data.
 
 ## License

@@ -15,5 +15,5 @@ export const normProjectKey = (v) => {
 export const cleanText = (v, max = 200) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
 export const clampThreshold = (v) => {
   const n = Number(v);
-  return Number.isFinite(n) ? Math.max(85, Math.min(100, Math.round(n))) : 85;
+  return Number.isFinite(n) ? Math.max(85, Math.min(100, Math.round(n))) : 100;
 };

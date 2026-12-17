@@ -59,7 +59,7 @@ const ProjectDashboard = () => {
   const [spaces, setSpaces] = useState([]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [selectedSpace, setSelectedSpace] = useState(null);
-  const [thresholdInput, setThresholdInput] = useState('85');
+  const [thresholdInput, setThresholdInput] = useState('100');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -73,7 +73,7 @@ const ProjectDashboard = () => {
       const res = await invoke('getProjectAudit');
       setSummary(res.summary);
       setIsAdmin(Boolean(res.isAdmin));
-      setThresholdInput(String(res.summary?.releaseGateThreshold || 85));
+      setThresholdInput(String(res.summary?.releaseGateThreshold || 100));
       const spOpts = (res.spaces || []).map((s) => ({ label: `${s.name} (${s.key})`, value: s.key }));
       setSpaces(spOpts);
       if (spOpts.length > 0 && !selectedSpace) {
@@ -154,7 +154,7 @@ const ProjectDashboard = () => {
     try {
       const updated = await invoke('saveProjectConfig', {
         projectKey: summary?.projectKey,
-        releaseGateThreshold: Number(thresholdInput) || 85,
+        releaseGateThreshold: Number(thresholdInput) || 100,
       });
       setSummary(updated);
       setNotice(`Release gate threshold updated to ${updated.releaseGateThreshold}%.`);
@@ -379,7 +379,7 @@ const ProjectDashboard = () => {
               <Stack space="space.150">
                 <DynamicTable head={tableHead} rows={tableRows} />
                 <Text>
-                  How scores work: five controls carry 15, 20, 25, 20 and 20 points (justification, risk classification, approved procedure, peer review, QA). The project gate has no average: it passes only when every change is Audit Ready. A change is Audit Ready when its score reaches the gate threshold (default 85, set by a project admin; Class C needs 100), Blocked below 60 or when a record failed or breaks independence, otherwise Needs Evidence.
+                  How scores work: five controls carry 15, 20, 25, 20 and 20 points (justification, risk classification, approved procedure, peer review, QA). The project gate has no average: it passes only when every change is Audit Ready. A change is Audit Ready when its score reaches the gate threshold (default 100; a project admin may lower it to 85 for Class A/B; Class C always needs 100), Blocked below 60 or when a record failed or breaks independence, otherwise Needs Evidence.
                 </Text>
               </Stack>
             )}

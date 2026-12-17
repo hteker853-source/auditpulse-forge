@@ -94,7 +94,7 @@ function reviewEvidence(label, record, state) {
  * @param relatedPages optional page suggestions — never scored (currently not populated; Teamwork Graph is not used)
  * @param threshold    minimum score for AUDIT_READY on non-Class-C changes (85–100)
  */
-export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedPages = [], threshold = 85 }) {
+export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedPages = [], threshold = 100 }) {
   const fields = issue?.fields || {};
   const description = extractAdfText(fields.description);
   const labels = (fields.labels || []).map((l) => String(l).toLowerCase());
@@ -241,7 +241,7 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
 }
 
 /** Release gate: every change in scope must be AUDIT_READY. Averages never hide a failing change. */
-export function aggregateProjectAudit(projectKey, audits = [], threshold = 85) {
+export function aggregateProjectAudit(projectKey, audits = [], threshold = 100) {
   const total = audits.length;
   const count = (g) => audits.filter((a) => a.grade === g).length;
   const notReady = audits.filter((a) => a.grade !== 'AUDIT_READY');

@@ -83,6 +83,10 @@ test('write actions check the caller\'s own permissions', async () => {
 });
 
 test('threshold: only a project admin may change it, and it is clamped', async () => {
+  assert.equal(await client.getThreshold('MVD'), 100);
+  await client.setThreshold('MVD', 90);
+  assert.equal(await client.getThreshold('MVD'), 90);
+  await client.setThreshold('MVD', 50);
   assert.equal(await client.getThreshold('MVD'), 85);
   await client.setThreshold('MVD', 150);
   assert.equal(await client.getThreshold('MVD'), 100);
