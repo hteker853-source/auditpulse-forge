@@ -328,7 +328,7 @@ const ProjectDashboard = () => {
           <Stack space="space.050">
             <Text>Average score (information only)</Text>
             <Heading as="h2">{summary.averageScore}%</Heading>
-            <ProgressBar value={summary.averageScore / 100} appearance={summary.releaseGatePassed ? 'success' : 'default'} />
+            <ProgressBar ariaLabel={`Average readiness score ${summary.averageScore} percent, information only`} value={summary.averageScore / 100} appearance={summary.releaseGatePassed ? 'success' : 'default'} />
             <Text>The gate never uses this average.</Text>
           </Stack>
         </Box>

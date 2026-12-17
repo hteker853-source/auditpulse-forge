@@ -4,7 +4,7 @@
 
 Release audits fail on a familiar gap: the ticket says *"QA passed"*, and nobody can show who verified what, against which version of the change, or whether that person was independent. AuditPulse replaces that comment with a signed record, and can stop the Jira transition until the record exists.
 
-![Release gate across a project](docs/screenshots/v5_release_gate.png)
+![Release gate across a project](docs/screenshots/v6_release_gate.png)
 
 ## What makes a control pass
 
@@ -27,9 +27,9 @@ And the rules that stop the usual workarounds:
 - **The safety class cannot be quietly lowered.** Only a project administrator can downgrade it, and the downgrade is recorded.
 - **No averaging.** The project gate passes only when *every* change is audit ready. If a scan is truncated, the gate fails.
 
-| Blocked | Class C: second reviewer required | Audit ready |
+| MVD-7 blocked (Class C, no SOP, failed QA) | MVD-4 needs evidence | MVD-1 audit ready (Class C, two reviewers) |
 |---|---|---|
-| ![Blocked](docs/screenshots/v5_panel_blocked.png) | ![Two-person rule](docs/screenshots/v5_panel_classc.png) | ![Ready](docs/screenshots/v5_panel_ready.png) |
+| ![Blocked](docs/screenshots/v6_panel_blocked.png) | ![Needs evidence](docs/screenshots/v6_panel_needs_evidence.png) | ![Ready](docs/screenshots/v6_panel_classc_ready.png) |
 
 ## The gate that actually blocks
 
@@ -43,7 +43,7 @@ This applies to the board, the issue view and the REST API alike.
 
 One click publishes a Confluence page with the verdict, the traceability matrix, the full sign-off ledger (who, when, verdict, note, whether the signature is still current) and a SHA-256 digest of the scores and signatures. The page is a snapshot for auditors; the live records stay on the issue as tamper-evident Jira issue properties (see below).
 
-![Evidence pack](docs/screenshots/v5_evidence_pack.png)
+![Evidence pack](docs/screenshots/v6_evidence_pack.png)
 
 ## Where the signed records live
 
@@ -111,6 +111,14 @@ forge install -e development  # once for Jira, once for Confluence
 Teamwork Graph: not used. Related-page suggestions are not claimed; evidence comes only from signed records and labelled Confluence pages.
 
 Scopes: read/write Jira work (including issue properties), read Jira users, app storage (gate threshold), read Confluence pages and labels, search Confluence, and write pages (only for the evidence pack).
+
+## Accessibility
+
+Checked on 2026-12-17 against WCAG 2.0/2.1/2.2 A and AA rules with axe-core 4.x, run on the live Jira project page and on the issue panel of the demo site (the app renders natively in the Jira page, so axe sees its DOM):
+
+- First run found **1 serious issue**: the average-score progress bar had no accessible name. Fixed (`ariaLabel`), re-run: **0 violations** on the project page and **0 violations** on the issue panel.
+- Status is never colour-only: every lozenge carries its text (AUDIT READY, NEEDS EVIDENCE, BLOCKED, PASS, MISSING). Controls are standard Atlassian UI Kit buttons, tabs and tables, which bring keyboard focus handling and visible focus from the platform.
+- **Not done:** no manual screen-reader pass and no scripted keyboard-only walkthrough; axe finds roughly a third of WCAG problems at best. Contrast of UI Kit lozenges is Atlassian's, not ours. The control table is wide; on narrow panels it wraps.
 
 ## Security & Privacy
 
