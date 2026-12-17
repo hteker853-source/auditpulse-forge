@@ -109,6 +109,21 @@ const ProjectDashboard = () => {
     }
   };
 
+  const handleLoadDemo = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const r = await invoke('loadDemoScenario', { projectKey: summary?.projectKey });
+      setNotice(`Sample MedVantage scenario ready: ${r.total} changes (${r.created} newly created) and sample procedures in Confluence space ${r.space}. Sign-offs on them belong to clearly labelled sample reviewers.`);
+      await loadDashboard();
+    } catch (e) {
+      setError(e?.message || 'Failed to load the sample scenario.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleCreateFix = async (issueKey, control) => {
     setBusy(true);
     setError('');
@@ -305,9 +320,10 @@ const ProjectDashboard = () => {
       <Inline space="space.200">
         <Box xcss={kpiStyle}>
           <Stack space="space.050">
-            <Text>Overall Readiness</Text>
+            <Text>Average score (information only)</Text>
             <Heading as="h2">{summary.averageScore}%</Heading>
             <ProgressBar value={summary.averageScore / 100} appearance={summary.releaseGatePassed ? 'success' : 'default'} />
+            <Text>The gate never uses this average.</Text>
           </Stack>
         </Box>
         <Box xcss={kpiStyle}>
@@ -347,7 +363,7 @@ const ProjectDashboard = () => {
           <Box paddingBlockStart="space.200">
             {summary.issues.length === 0 ? (
               <SectionMessage appearance="information" title="No Auditable Issues Found">
-                <Text>Create a Jira issue in project {summary.projectKey} to start tracking regulatory compliance.</Text>
+                <Text>Create a Jira issue in project {summary.projectKey}, or open the “Audit Pack &amp; Gate Settings” tab and press “Load sample MedVantage scenario”.</Text>
               </SectionMessage>
             ) : (
               <DynamicTable head={tableHead} rows={tableRows} />
@@ -382,6 +398,16 @@ const ProjectDashboard = () => {
               />
               <Button appearance="primary" onClick={handlePublishPack} isDisabled={busy}>
                 Generate &amp; Publish Audit Evidence Pack
+              </Button>
+
+              <Heading as="h3">Try it on an empty project</Heading>
+              <Text>
+                {isAdmin
+                  ? 'Creates 8 sample changes with sample procedures and sample reviewers, so you can see Audit Ready, Needs Evidence and Blocked side by side. Safe to click twice.'
+                  : 'Only Jira Project Administrators can load the sample scenario.'}
+              </Text>
+              <Button appearance="default" onClick={handleLoadDemo} isDisabled={busy || !isAdmin}>
+                Load sample MedVantage scenario
               </Button>
 
               <Heading as="h3">Release Gate Threshold (%)</Heading>

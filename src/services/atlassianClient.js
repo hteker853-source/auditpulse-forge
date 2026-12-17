@@ -486,3 +486,126 @@ export async function publishConfluenceAuditPack(projectKey, preferredSpaceKey =
     releaseGatePassed: summary.releaseGatePassed,
   };
 }
+
+/* ------------------------------------------------------------------------------------------
+ * Sample scenario loader ("Load sample MedVantage scenario").
+ * It exists so a reviewer can see every grade in two clicks on an empty project. Sign-offs it
+ * writes are attributed to clearly labelled SAMPLE reviewers (approverId "demo:…", record.demo =
+ * true), never to the person who clicked: nobody's name is signed without them signing.
+ * ---------------------------------------------------------------------------------------- */
+const DEMO_LABEL = 'auditpulse-demo';
+const DEMO_REVIEWERS = {
+  risk: { id: 'demo:risk-officer', name: 'Dana Reyes (sample risk officer)' },
+  peer: { id: 'demo:peer-reviewer', name: 'Sam Okafor (sample peer reviewer)' },
+  qa: { id: 'demo:qa-lead', name: 'Priya Nair (sample QA lead)' },
+};
+const DEMO_SOPS = [
+  ['SOP-SW-014: IEC 62304 Software Change Control & Risk Classification (sample)', '<h2>Purpose</h2><p>Sample procedure: change control and safety classification per IEC 62304 cl. 5.1–5.8.</p>'],
+  ['SOP-SEC-008: Change Management Policy, ISO 27001 A.8.32 and SOC 2 CC8.1 (sample)', '<h2>Control objective</h2><p>Sample procedure: authorised, reviewed and verified change before production.</p>'],
+];
+const DEMO_ISSUES = [
+  { s: 'Implement dual-channel occlusion pressure sensor watchdog', cls: 'CLASS C', sop: 0, steps: ['risk', 'peer', 'qa'], d: 'Safety Class C. Hazard HAZ-042 occlusion detection latency. Independent watchdog channel must trip in under 200 ms.', ref: 'HIL suite #482, 120/120 passed' },
+  { s: 'Upgrade TLS 1.3 cipher suite for clinical telemetry gateway', cls: 'CLASS B', sop: 1, steps: ['risk', 'peer', 'qa'], d: 'Safety Class B. Enforce TLS 1.3 with ECDHE-RSA-AES256-GCM-SHA384 and disable the legacy 1.1/1.2 fallback.', ref: 'Pen-test report SEC-2026-031' },
+  { s: 'Add tamper-evident SHA-256 audit log hash chain', cls: 'CLASS B', sop: 1, steps: ['risk', 'peer', 'qa'], d: 'Safety Class B. Append a SHA-256 chain digest to every infusion event so any altered record is rejected.', ref: 'Tamper suite 48/48 cases' },
+  { s: 'Patch patient EHR FHIR export authentication token rotation', cls: 'CLASS B', sop: 1, steps: ['risk', 'peer'], d: 'Safety Class B. Rotate 15-minute JWTs for the FHIR export endpoint to prevent token replay.' },
+  { s: 'Configure automated SBOM vulnerability scanning in release pipeline', cls: 'CLASS B', sop: 0, steps: ['risk'], d: 'Safety Class B. Scan third-party SOUP components for known CVEs on every release build.' },
+  { s: 'Refactor bedside alarm volume persistence across power cycles', cls: 'CLASS C', sop: 0, steps: ['risk', 'qa'], d: 'Safety Class C. Persist the minimum clinical alarm volume (65 dBA) across unexpected power cycles.', ref: '500 power-cycle stress runs' },
+  { s: 'Modify insulin bolus dose-rate safety ceiling algorithm', cls: 'CLASS C', sop: null, steps: ['risk', 'qafail'], d: 'Lower the pediatric continuous bolus ceiling from 25 U/hr to 20 U/hr. Pending verification.' },
+  { s: 'Update battery thermal cutoff firmware threshold', cls: null, sop: null, steps: [], d: 'Lower cutoff 62C to 58C.' },
+];
+
+async function demoJson(client, kind, path, opts) {
+  const res = await (kind === 'jira' ? client.requestJira(path, opts) : client.requestConfluence(path, opts));
+  return res;
+}
+
+export async function loadDemoScenario(projectKey) {
+  if (!/^[A-Z][A-Z0-9_]+$/.test(projectKey || '')) throw new Error('A valid Jira project key is required.');
+  if (!(await checkProjectAdmin(projectKey))) throw new Error('Only a Jira Project Administrator can load the sample scenario.');
+  const client = getClient(false);
+  const me = await fetchCurrentUser();
+  const json = { Accept: 'application/json', 'Content-Type': 'application/json' };
+
+  // issue type
+  const metaRes = await client.requestJira(route`/rest/api/3/issue/createmeta/${projectKey}/issuetypes`);
+  if (!metaRes.ok) throw new Error(`Cannot read issue types: ${metaRes.status}`);
+  const meta = await metaRes.json();
+  const types = meta.issueTypes || meta.values || [];
+  const itype = types.find((t) => !t.subtask) || types[0];
+  if (!itype) throw new Error('This project has no issue type that can be created.');
+
+  // procedures (idempotent by title)
+  const spRes = await client.requestConfluence(route`/wiki/api/v2/spaces?limit=50&status=current`);
+  if (!spRes.ok) throw new Error(`Cannot list Confluence spaces: ${spRes.status}`);
+  const spaces = (await spRes.json()).results || [];
+  const space = spaces.find((s) => s.key === 'MEDCOMP') || spaces.find((s) => s.type === 'global') || spaces[0];
+  if (!space) throw new Error('No Confluence space is available for the sample procedures.');
+  const origin = await siteOrigin(client);
+  const sopUrls = [];
+  for (const [title, html] of DEMO_SOPS) {
+    let page;
+    const make = await client.requestConfluence(route`/wiki/api/v2/pages`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ spaceId: String(space.id), status: 'current', title, body: { representation: 'storage', value: html } }),
+    });
+    if (make.ok) page = await make.json();
+    else {
+      const found = await client.requestConfluence(route`/wiki/api/v2/spaces/${space.id}/pages?title=${title}&limit=1`);
+      page = found.ok ? (await found.json()).results?.[0] : null;
+    }
+    if (!page) throw new Error(`Could not create or find sample procedure "${title.slice(0, 20)}…".`);
+    await client.requestConfluence(route`/wiki/rest/api/content/${page.id}/label`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify([{ prefix: 'global', name: 'approved-sop' }]),
+    });
+    sopUrls.push({ title, url: `${origin}/wiki${page._links?.webui || `/spaces/${space.key}/pages/${page.id}`}` });
+  }
+
+  // issues (idempotent by summary)
+  const jql = `project = "${projectKey}" AND labels = "${DEMO_LABEL}"`;
+  const ex = await client.requestJira(route`/rest/api/3/search/jql`, {
+    method: 'POST', headers: json, body: JSON.stringify({ jql, maxResults: 50, fields: ['summary'] }),
+  });
+  const existing = new Map(ex.ok ? ((await ex.json()).issues || []).map((i) => [i.fields.summary, i.key]) : []);
+  const adf = (t) => ({ type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] });
+  let created = 0;
+  let n = 0;
+  for (const it of DEMO_ISSUES) {
+    n += 1;
+    let key = existing.get(it.s);
+    if (!key) {
+      const body = (withAssignee) => JSON.stringify({
+        fields: { project: { key: projectKey }, issuetype: { id: itype.id }, summary: it.s, description: adf(it.d), labels: [DEMO_LABEL], ...(withAssignee && me.accountId ? { assignee: { accountId: me.accountId } } : {}) },
+      });
+      let r = await client.requestJira(route`/rest/api/3/issue`, { method: 'POST', headers: json, body: body(true) });
+      if (!r.ok) r = await client.requestJira(route`/rest/api/3/issue`, { method: 'POST', headers: json, body: body(false) });
+      if (!r.ok) throw new Error(`Could not create sample issue ${n}: ${r.status}`);
+      key = (await r.json()).key;
+      created += 1;
+    }
+    if (it.sop !== null) {
+      await client.requestJira(route`/rest/api/3/issue/${key}/remotelink`, {
+        method: 'POST', headers: json,
+        body: JSON.stringify({ globalId: `auditpulse=${sopUrls[it.sop].url}`, object: { url: sopUrls[it.sop].url, title: sopUrls[it.sop].title } }),
+      });
+    }
+    if ((await getIssueSignoffs(key)).length) continue;
+    const issue = await fetchIssue(client, key);
+    const fingerprint = changeFingerprint(issue);
+    const now = Date.now();
+    const rec = (type, who, extra, minsAgo) => ({
+      id: crypto.randomUUID(), type, verdict: 'PASS', safetyClass: '', downgradeApproved: false, evidenceRef: '',
+      approverId: who.id, approverName: who.name, note: 'Sample record loaded by AuditPulse demo scenario.',
+      fingerprint, timestamp: new Date(now - minsAgo * 60000).toISOString(), demo: true, ...extra,
+    });
+    const records = [];
+    if (it.steps.includes('risk')) records.push(rec('risk_classification', DEMO_REVIEWERS.risk, { safetyClass: it.cls, note: `Classified ${it.cls} after hazard analysis (sample).` }, 300));
+    if (it.steps.includes('peer')) records.push(rec('peer_review', DEMO_REVIEWERS.peer, { note: 'Independent code and design review completed (sample).' }, 200));
+    if (it.steps.includes('qa')) records.push(rec('qa_verification', DEMO_REVIEWERS.qa, { evidenceRef: it.ref, note: 'Verification run passed against the acceptance criteria (sample).' }, 100));
+    if (it.steps.includes('qafail')) records.push(rec('qa_verification', DEMO_REVIEWERS.qa, { verdict: 'FAIL', note: 'Boundary test failed: ceiling exceeded at 22 U/hr (sample).' }, 60));
+    if (records.length) await kvs.set(`audit:signoffs:${key}`, records);
+  }
+  return { created, total: DEMO_ISSUES.length, space: space.key };
+}

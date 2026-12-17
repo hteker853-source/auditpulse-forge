@@ -10,6 +10,7 @@ import {
   createRemediationTask,
   listConfluenceSpaces,
   publishConfluenceAuditPack,
+  loadDemoScenario,
 } from '../services/atlassianClient';
 
 const resolver = new Resolver();
@@ -72,6 +73,11 @@ resolver.define('publishAuditPack', async ({ context, payload }) => {
   const projectKey = payload?.projectKey || context?.extension?.project?.key;
   const spaceKey = payload?.spaceKey || '';
   return publishConfluenceAuditPack(projectKey, spaceKey);
+});
+
+resolver.define('loadDemoScenario', async ({ context, payload }) => {
+  const projectKey = payload?.projectKey || context?.extension?.project?.key;
+  return loadDemoScenario(projectKey);
 });
 
 resolver.define('saveProjectConfig', async ({ context, payload }) => {
