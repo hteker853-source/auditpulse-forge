@@ -61,7 +61,7 @@ test('a broken chain yields no records at all (fail closed), a forged extra reco
   assert.equal(verifyChain('MVD-1', [...chain(), { ...rec(), seq: 4, seal: '00'.repeat(32) }], keyFor).ok, false);
 });
 
-test('known limit: dropping the newest records leaves a valid shorter chain', () => {
+test('the chain alone cannot see dropped newest records (the app-storage anchor does; see client tests)', () => {
   assert.equal(verifyChain('MVD-1', chain().slice(0, 2), keyFor).ok, true);
 });
 

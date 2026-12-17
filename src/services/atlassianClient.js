@@ -76,6 +76,13 @@ export async function getIssueSignoffs(issueKey) {
   sealKey(); // fail closed when the key is missing
   const { ok, records } = verifyChain(issueKey, list, keyFor);
   if (!ok) console.warn(`[AuditPulse] sign-off chain of ${issueKey} is broken; all its evidence is ignored.`);
+  if (!ok) return records;
+  // Anchor kept in app storage (not in the Jira property): detects deletion of the newest records.
+  const head = await kvs.get(`audit:head:${issueKey}`);
+  if (head && (records.length < head.seq || records[head.seq - 1]?.seal !== head.seal)) {
+    console.warn(`[AuditPulse] sign-off history of ${issueKey} was truncated or replaced; its evidence is ignored.`);
+    return [];
+  }
   return records;
 }
 
@@ -87,6 +94,8 @@ export async function saveIssueSignoffs(issueKey, records) {
     body: JSON.stringify({ records: sealed }),
   });
   if (!res.ok) throw new Error(`Could not store the sign-off for ${issueKey}: ${res.status}`);
+  const last = sealed[sealed.length - 1];
+  if (last) await kvs.set(`audit:head:${issueKey}`, { seq: sealed.length, seal: last.seal });
   return sealed;
 }
 

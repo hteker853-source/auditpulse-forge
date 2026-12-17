@@ -10,7 +10,7 @@ const { on, json, reset, state } = mock;
 let props, perms, assignee;
 const ISSUE = () => ({ key: 'MVD-1', fields: { summary: 'Change X', description: null, status: { name: 'In Progress' }, labels: [], attachment: [], project: { key: 'MVD' }, assignee: assignee ? { accountId: assignee } : null } });
 beforeEach(() => {
-  reset(); props = null; perms = { ADMINISTER_PROJECTS: false, CREATE_ISSUES: true }; assignee = 'u-dev'; state.user = { accountId: 'u-reviewer', displayName: 'Reviewer' };
+  reset(); globalThis.__kvsMock.clear(); props = null; perms = { ADMINISTER_PROJECTS: false, CREATE_ISSUES: true }; assignee = 'u-dev'; state.user = { accountId: 'u-reviewer', displayName: 'Reviewer' };
   on('GET', /\/myself$/, () => json(200, state.user));
   on('GET', /\/serverInfo$/, () => json(200, { baseUrl: 'https://x.atlassian.net' }));
   on('GET', /\/issue\/MVD-1\/remotelink/, () => json(200, []));
@@ -94,4 +94,15 @@ test('foreign or malformed SOP links do not resolve to a page id', () => {
   assert.equal(client.samesitePageId('https://evil.example/wiki/spaces/A/pages/123/T', o), null);
   assert.equal(client.samesitePageId('https://x.atlassian.net/other/pages/123', o), null);
   assert.equal(client.samesitePageId('not a url', o), null);
+});
+
+test('rollback anchor: deleting the newest sign-off (a recent FAIL) makes the issue evidence be ignored', async () => {
+  await sign(); await sign('qa_verification', { evidenceRef: 'TR-1', verdict: 'FAIL' });
+  assert.equal((await client.getIssueSignoffs('MVD-1')).length, 2);
+  props.records.pop();                                   // attacker removes the newest record directly in Jira
+  assert.deepEqual(await client.getIssueSignoffs('MVD-1'), []);
+});
+test('rollback anchor does not disturb normal appends', async () => {
+  await sign(); await sign('qa_verification', { evidenceRef: 'TR-1' }); await sign('risk_classification', { safetyClass: 'CLASS B' });
+  assert.equal((await client.getIssueSignoffs('MVD-1')).length, 3);
 });

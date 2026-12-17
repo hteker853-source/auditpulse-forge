@@ -59,7 +59,7 @@ We did not test Marketplace apps side by side, so this is about mechanism, not a
 
 Rovo chat in Jira, agent answering for the sample project (screenshot from the live demo site): ![Rovo chat](docs/screenshots/v6_rovo_chat.png)
 
-Video script and what is real footage vs typeset: [docs/video_script.md](docs/video_script.md).
+Video script and what is real footage vs typeset: [docs/video_script.md](docs/video_script.md). Marketplace-readiness drafts: [docs/PRIVACY.md](docs/PRIVACY.md), [docs/SUPPORT.md](docs/SUPPORT.md).
 
 Verified live on a Forge demo site (Jira + Confluence installed): the `AuditPulse Compliance Auditor` agent answers in Rovo chat by calling the project-readiness action, and an external MCP client completed OAuth against `https://mcp.atlassian.com/forge/<appId>`, listed the four tools and called `evaluate-project-readiness`; it returned the same 3 ready / 3 needs-evidence / 2 blocked as the dashboard. Honest history: our first external runs returned empty tool lists and then all-blocked numbers, because sign-offs lived in per-installation Forge storage and the call was routed through the Confluence installation; moving them to sealed issue properties fixed it. A clean single session now calls all four tools (`docs/evidence/transcript_clean_run.txt`). A site admin must first enable *Connected apps → AuditPulse → Expose tools to MCP-compatible apps* (per installation).
 
@@ -109,7 +109,7 @@ A free Jira developer site has room for the two or three users needed to see the
 
 ```bash
 npm install
-npm test                      # 52 tests (Node >= 22): engine, seal chain, client, validator, resolvers, retry, manifest
+npm test                      # 54 tests (Node >= 22): engine, seal chain, client, validator, resolvers, retry, manifest
 forge deploy -e development
 forge install -e development  # once for Jira, once for Confluence
 ```
@@ -133,7 +133,7 @@ What we checked on 2026-12-17, and what we found:
 - **Network egress:** the app declares no external fetch domains. It talks only to Jira and Confluence through Forge's `asApp`/`asUser` APIs; nothing leaves Atlassian's infrastructure and no third-party service sees issue data.
 - **Scopes (least privilege):** `read/write:jira-work` (read issues, create remediation sub-tasks, store sealed sign-off properties), `read:jira-user` (show who signed), Confluence read scopes (find approved SOPs) and `write:page:confluence` (publish the evidence pack only on request), `storage:app` (gate threshold). No admin, delete or user-management scope is requested.
 - **Tamper resistance:** sign-offs are HMAC-SHA256 sealed with a key held in an encrypted Forge variable; forged or edited records are ignored (see `tests/seal.test.mjs` and `docs/evidence/tamper_test.txt`). The signing key is never logged or returned.
-- **Evidence chain (replay and rollback):** every sealed record also covers the issue key, a sequence number, the previous record's seal and a key id. A record copied to another issue, an edited record, a reordered list or a record deleted from the middle breaks the chain, and then *all* evidence of that issue is ignored (fail closed, tested). **Known limit:** deleting only the newest records leaves a valid shorter chain, so someone with edit rights on the issue property can remove the latest sign-off (for example a recent FAIL). Jira offers no append-only property; the readable trace comment written for every sign-off is the audit hint for this case.
+- **Evidence chain (replay and rollback):** every sealed record also covers the issue key, a sequence number, the previous record's seal and a key id. A record copied to another issue, an edited record, a reordered list or a record deleted from the middle breaks the chain, and then *all* evidence of that issue is ignored (fail closed, tested). **Rollback anchor:** after every write the app stores the chain head (length and last seal) in its own app storage, outside the Jira property. If the property is later truncated (for example the newest FAIL is deleted) or replaced by an older valid chain, the head no longer matches and all evidence of that issue is ignored (tested). **Remaining limit:** a person with access to the app's own storage (the app developer or a Forge admin tool, not a Jira user) could also rewrite that anchor, and issues sealed before this anchor existed (none in the demo after re-seeding) have no head until their next write.
 - **Key rotation:** records carry a key id (`AUDITPULSE_KEY_ID`, default `k1`). To rotate, set the new key and a new id, and keep the old key as `AUDITPULSE_SIGNING_KEY_PREV` with `AUDITPULSE_KEY_ID_PREV`; old records verify until they are re-sealed by the next sign-off.
 - **Concurrent signers:** the property is re-read after writing and the write is retried if another sign-off landed at the same moment (tested). Jira has no compare-and-set on properties, so this narrows the race rather than removing it.
 - **Input validation:** issue and project keys are validated against Jira's key format before they reach JQL or a REST path; control names and notes are length-capped and stripped of control characters; the gate threshold is clamped to 85-100. Rovo/MCP write actions check the caller's own Jira permission (`CREATE_ISSUES` for remediation sub-tasks, project administrator for publishing the evidence pack).
