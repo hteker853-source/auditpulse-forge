@@ -109,7 +109,7 @@ A free Jira developer site has room for the two or three users needed to see the
 
 ```bash
 npm install
-npm test                      # engine tests, including the bypass attempts listed above
+npm test                      # 52 tests (Node >= 22): engine, seal chain, client, validator, resolvers, retry, manifest
 forge deploy -e development
 forge install -e development  # once for Jira, once for Confluence
 ```
@@ -147,7 +147,7 @@ What we checked on 2026-12-17, and what we found:
 
 - The gate threshold is stored per installation (Forge storage), so a Confluence installation of the app does not see a threshold set from Jira; sign-offs are not affected because they live in Jira issue properties.
 - Jira calls have no retry/backoff beyond what Forge provides; a project scan stops after about 300 changes and then fails the gate rather than passing on partial data.
-- Tests run the real client code against an in-memory fake of Jira (tests/helpers); they do not call a live Jira. The Rovo/MCP handlers, resolvers and workflow validator have no direct tests yet; they were exercised live on the demo site (docs/evidence).
+- Tests run the real client code against an in-memory fake of Jira (tests/helpers); they do not call a live Jira. The workflow validator and the resolvers are tested against the same fake; the Rovo/MCP action handlers have no direct tests (they call the same service functions and were exercised live, see docs/evidence). The client retries HTTP 429/502/503/504 and network errors up to three times with a bounded backoff (src/services/retry.js).
 - The CI workflow is in docs/ci/github-actions-ci.yml (the push token cannot create workflow files); copy it to .github/workflows/ to enable it.
 
 - AuditPulse supports audit preparation. It does not certify compliance, and clause references are navigation aids that your quality team should map to its own procedures.

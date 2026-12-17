@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { kvs } from '@forge/kvs';
 import { sealRecord, sealChain, verifyChain } from './seal';
+import { withRetry } from './retry';
 import { normIssueKey, normProjectKey, cleanText, clampThreshold } from './inputs';
 import api, { route } from '@forge/api';
 import {
@@ -11,13 +12,13 @@ import {
   SAFETY_CLASSES,
 } from './complianceEngine';
 
-const getClient = (useAsApp = false) => (useAsApp ? api.asApp() : api.asUser());
+const getClient = (useAsApp = false) => withRetry(useAsApp ? api.asApp() : api.asUser());
 
 /**
  * Fetches current authenticated Jira user identity for Segregation of Duties checks.
  */
 export async function fetchCurrentUser() {
-  const res = await api.asUser().requestJira(route`/rest/api/3/myself`);
+  const res = await withRetry(api.asUser()).requestJira(route`/rest/api/3/myself`);
   if (!res.ok) return { accountId: null, displayName: 'Team Member' };
   const u = await res.json();
   return { accountId: u.accountId || null, displayName: u.displayName || 'Team Member' };
@@ -27,8 +28,7 @@ export async function fetchCurrentUser() {
  * Checks whether the current user has ADMINISTER_PROJECTS permission on the project.
  */
 export async function checkProjectAdmin(projectKey) {
-  const res = await api
-    .asUser()
+  const res = await withRetry(api.asUser())
     .requestJira(route`/rest/api/3/mypermissions?projectKey=${projectKey}&permissions=ADMINISTER_PROJECTS`);
   if (!res.ok) return false;
   const data = await res.json();
@@ -37,7 +37,7 @@ export async function checkProjectAdmin(projectKey) {
 
 /** Whether the calling user holds a Jira project permission (evaluated as that user, never as the app). */
 export async function hasProjectPermission(projectKey, permission) {
-  const res = await api.asUser().requestJira(route`/rest/api/3/mypermissions?projectKey=${projectKey}&permissions=${permission}`);
+  const res = await withRetry(api.asUser()).requestJira(route`/rest/api/3/mypermissions?projectKey=${projectKey}&permissions=${permission}`);
   if (!res.ok) return false;
   return Boolean((await res.json())?.permissions?.[permission]?.havePermission);
 }
@@ -69,7 +69,7 @@ const keyFor = (kid) => {
 export { sealRecord };
 
 export async function getIssueSignoffs(issueKey) {
-  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${SIGNOFF_PROP}`);
+  const res = await withRetry(api.asApp()).requestJira(route`/rest/api/3/issue/${issueKey}/properties/${SIGNOFF_PROP}`);
   if (res.status === 404) return [];
   if (!res.ok) throw new Error(`Cannot read sign-offs of ${issueKey}: ${res.status}`);
   const list = (await res.json())?.value?.records;
@@ -81,7 +81,7 @@ export async function getIssueSignoffs(issueKey) {
 
 export async function saveIssueSignoffs(issueKey, records) {
   const sealed = sealChain(issueKey, records, sealKey(), currentKid());
-  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${SIGNOFF_PROP}`, {
+  const res = await withRetry(api.asApp()).requestJira(route`/rest/api/3/issue/${issueKey}/properties/${SIGNOFF_PROP}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ records: sealed }),

@@ -1,0 +1,54 @@
+import test, { beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { loadModule } from './helpers/load-module.mjs';
+
+process.env.AUDITPULSE_SIGNING_KEY = 'k'.repeat(40);
+const { mod: v, mock } = await loadModule('src/validator.js', 'validator');
+const { mod: r } = await loadModule('src/resolvers/index.js', 'resolvers');
+const { on, json, reset } = mock;
+const ISSUE = { key: 'MVD-1', fields: { summary: 'Change X', description: null, status: { name: 'In Progress' }, labels: [], attachment: [], project: { key: 'MVD' }, assignee: null, issuetype: { name: 'Task' } } };
+beforeEach(() => {
+  reset();
+  on('GET', /\/serverInfo$/, () => json(200, { baseUrl: 'https://x.atlassian.net' }));
+  on('GET', /\/issue\/MVD-1\/remotelink/, () => json(200, []));
+  on('GET', /\/issue\/MVD-1\?fields=/, () => json(200, ISSUE));
+});
+
+test('validator: an issue without evidence is refused with a readable message', async () => {
+  on('GET', /\/properties\/auditpulse\.signoffs$/, () => json(404, {}));
+  const out = await v.validateReleaseTransition({ issue: { key: 'MVD-1' } });
+  assert.equal(out.result, false);
+  assert.match(out.errorMessage, /AuditPulse release gate: MVD-1 is not audit ready/);
+});
+test('validator fails closed when Jira cannot be read', async () => {
+  on('GET', /\/properties\/auditpulse\.signoffs$/, () => json(500, {}));
+  const out = await v.validateReleaseTransition({ issue: { key: 'MVD-1' } });
+  assert.equal(out.result, false); assert.match(out.errorMessage, /blocked/);
+});
+test('validator fails closed for a malformed issue key', async () => {
+  const out = await v.validateReleaseTransition({ issue: { key: 'x" OR 1=1' } });
+  assert.equal(out.result, false);
+});
+test('validator retries a transient 503 on the evidence read before deciding', async () => {
+  let n = 0;
+  on('GET', /\/properties\/auditpulse\.signoffs$/, () => (n++ === 0 ? json(503, {}) : json(404, {})));
+  const out = await v.validateReleaseTransition({ issue: { key: 'MVD-1' } });
+  assert.match(out.errorMessage, /not audit ready/); assert.ok(n >= 2);
+});
+test('resolver getIssueAudit without any issue key answers with an error, not a crash', async () => {
+  assert.deepEqual(await r.handler.getIssueAudit({ context: {}, payload: {} }), { error: 'No Jira issue key found in context.' });
+});
+test('resolvers reject incomplete payloads', async () => {
+  await assert.rejects(r.handler.linkSop({ context: {}, payload: { issueKey: 'MVD-1' } }), /Missing issueKey or sopUrl/);
+  await assert.rejects(r.handler.recordSignoff({ context: {}, payload: {} }), /Missing issueKey or evidenceType/);
+  await assert.rejects(r.handler.createRemediationTask({ context: {}, payload: { issueKey: 'MVD-1' } }), /Missing issueKey or controlName/);
+});
+test('saveProjectConfig is refused for non-administrators', async () => {
+  on('GET', /\/mypermissions\?/, () => json(200, { permissions: { ADMINISTER_PROJECTS: { havePermission: false } } }));
+  await assert.rejects(r.handler.saveProjectConfig({ context: {}, payload: { projectKey: 'MVD', releaseGateThreshold: 90 } }), /Only Jira Project Administrators/);
+});
+test('getMacroMatrix returns a readable error instead of throwing on bad access', async () => {
+  on('GET', /\/search\/jql/, () => json(403, {}));
+  const out = await r.handler.getMacroMatrix({ payload: { projectKey: 'mvd' } });
+  assert.ok(out.error || out.projectKey);
+});
