@@ -35,17 +35,27 @@ And the rules that stop the usual workarounds:
 
 `AuditPulse release gate` is a Jira **workflow validator** backed by a Forge function. Add it to any transition. It evaluates the issue live on every attempt and fails closed:
 
-> AuditPulse release gate: MED-1 is not audit ready (40/100). Missing: Risk & Safety Classification, Independent Peer Review, QA Verification.
+> AuditPulse release gate: MVD-7 is not audit ready (35/100). Missing: Approved Procedure Linked, Independent Peer Review, QA Verification.
 
 This applies to the board, the issue view and the REST API alike.
 
 ## Evidence pack
 
-One click publishes a Confluence page with the verdict, the traceability matrix, the full sign-off ledger (who, when, verdict, note, whether the signature is still current) and a SHA-256 digest of the scores and signatures. The page is a snapshot for auditors; the live records stay in the app's storage.
+One click publishes a Confluence page with the verdict, the traceability matrix, the full sign-off ledger (who, when, verdict, note, whether the signature is still current) and a SHA-256 digest of the scores and signatures. The page is a snapshot for auditors; the live records stay on the issue as tamper-evident Jira issue properties (see below).
 
 ![Evidence pack](docs/screenshots/v5_evidence_pack.png)
 
+## Where the signed records live
+
+Sign-offs are written by the app to a Jira issue property and sealed with an HMAC key that only the app holds (a Forge encrypted variable). Anyone with edit rights could rewrite the property over REST, but a record whose seal does not verify is ignored. We tested it: forged sign-offs written to an issue by plain REST changed nothing (score stayed 0, BLOCKED). We use issue properties rather than Forge storage because storage is per installation, so a Rovo or MCP call routed through the Confluence installation would not see what was signed in Jira.
+
+## How it differs from approval apps
+
+We did not test Marketplace apps side by side, so this is about mechanism, not a ranking. A workflow approval or named approver usually records *that* someone clicked. AuditPulse also ties each sign-off to a fingerprint of the change (edit the description and it is void), refuses self-approval (Class C needs two different people), ignores anything it did not seal, maps controls to IEC 62304 / ISO 27001 / SOC 2, blocks the Jira transition, and answers Rovo and MCP queries without being able to sign.
+
 ## Rovo and MCP
+
+Verified live on a Forge demo site (Jira + Confluence installed): the `AuditPulse Compliance Auditor` agent answers in Rovo chat by calling the project-readiness action, and an external MCP client completed OAuth against `https://mcp.atlassian.com/forge/<appId>`, listed the four tools and called `evaluate-project-readiness`; it returned the same 3 ready / 3 needs-evidence / 2 blocked as the dashboard. Honest history: our first external runs returned empty tool lists and then all-blocked numbers, because sign-offs lived in per-installation Forge storage and the call was routed through the Confluence installation; moving them to sealed issue properties fixed it. A clean single session now calls all four tools (`docs/evidence/transcript_clean_run.txt`). A site admin must first enable *Connected apps → AuditPulse → Expose tools to MCP-compatible apps* (per installation).
 
 The same four actions are exposed to a Rovo agent (`rovo:agent`) and as an MCP server (`rovo:mcp`): evaluate an issue, evaluate a project, create remediation sub-tasks, publish the evidence pack. **None of them can sign anything.** An assistant can tell you what is missing; only a person can attest to it. See [SKILL.md](SKILL.md).
 
@@ -67,7 +77,7 @@ flowchart LR
   R --> G[Compliance engine, pure and deterministic]
   W --> G
   X --> G
-  G --> K[(Forge storage: signed records)]
+  G --> K[(Sealed issue properties: signed records)]
   G --> S
   R --> E
   X --> E
@@ -76,6 +86,10 @@ flowchart LR
 The engine (`src/services/complianceEngine.js`) is a pure function with no LLM and no network calls, so the same evidence always produces the same verdict. Data stays on Atlassian: the app declares no external egress.
 
 ## Install and try it
+
+**Fastest path (about two minutes).** Install into Jira and Confluence, open any empty Jira software project, choose the **AuditPulse Readiness** tab → **Audit Pack & Gate Settings** → **Load sample MedVantage scenario** (needs project admin, and at least one Confluence space to hold the sample procedures; create any space first on a brand-new site). You get eight changes in every state: three Audit Ready, three Needs Evidence, two Blocked. The sample sign-offs belong to clearly labelled *sample* reviewers; nobody is signed in on your behalf.
+
+**By hand.**
 
 1. Open the installation link supplied with the submission and install into **Jira** and **Confluence** on a test site.
 2. In Confluence, create a page for a procedure and add the label `approved-sop`.
@@ -94,7 +108,9 @@ forge deploy -e development
 forge install -e development  # once for Jira, once for Confluence
 ```
 
-Scopes: read/write Jira work, read Jira users, app storage, read Confluence pages and labels, search Confluence, and write pages (only for the evidence pack).
+Teamwork Graph: not used. Related-page suggestions are not claimed; evidence comes only from signed records and labelled Confluence pages.
+
+Scopes: read/write Jira work (including issue properties), read Jira users, app storage (gate threshold), read Confluence pages and labels, search Confluence, and write pages (only for the evidence pack).
 
 ## Limits
 

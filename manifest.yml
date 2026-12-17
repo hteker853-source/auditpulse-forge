@@ -47,7 +47,7 @@ modules:
       conversationStarters:
         - Is this release ready for an IEC 62304 and SOC 2 audit?
         - Which high-risk Jira changes are missing Confluence SOP links or QA verification?
-        - Create remediation sub-tasks for missing audit evidence in project MED.
+        - Create remediation sub-tasks for missing audit evidence in project MVD.
       actions:
         - evaluate-issue-compliance
         - evaluate-project-readiness
@@ -65,7 +65,7 @@ modules:
           title: Jira Issue Key
           type: string
           required: true
-          description: The Jira issue key to audit (for example, MED-1).
+          description: The Jira issue key to audit (for example, MVD-1).
 
     - key: evaluate-project-readiness
       name: Evaluate Project Audit Readiness
@@ -77,7 +77,7 @@ modules:
           title: Jira Project Key
           type: string
           required: true
-          description: The Jira project key to audit (for example, MED).
+          description: The Jira project key to audit (for example, MVD).
 
     - key: create-evidence-subtask
       name: Create Evidence Remediation Sub-task
