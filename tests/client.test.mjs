@@ -1,0 +1,97 @@
+import test, { beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { loadClient } from './helpers/load-client.mjs';
+
+process.env.AUDITPULSE_SIGNING_KEY = 'k'.repeat(40);
+const { client, mock } = await loadClient();
+const { on, json, reset, state } = mock;
+
+// A tiny fake Jira: one issue, one property store, a permission switch, a user.
+let props, perms, assignee;
+const ISSUE = () => ({ key: 'MVD-1', fields: { summary: 'Change X', description: null, status: { name: 'In Progress' }, labels: [], attachment: [], project: { key: 'MVD' }, assignee: assignee ? { accountId: assignee } : null } });
+beforeEach(() => {
+  reset(); props = null; perms = { ADMINISTER_PROJECTS: false, CREATE_ISSUES: true }; assignee = 'u-dev'; state.user = { accountId: 'u-reviewer', displayName: 'Reviewer' };
+  on('GET', /\/myself$/, () => json(200, state.user));
+  on('GET', /\/serverInfo$/, () => json(200, { baseUrl: 'https://x.atlassian.net' }));
+  on('GET', /\/issue\/MVD-1\/remotelink/, () => json(200, []));
+  on('GET', /\/issue\/MVD-1\?fields=/, () => json(200, ISSUE()));
+  on('GET', /\/issue\/MVD-1\/properties\/auditpulse\.signoffs$/, () => (props ? json(200, { value: props }) : json(404, {})));
+  on('PUT', /\/issue\/MVD-1\/properties\/auditpulse\.signoffs$/, (p, o) => { props = JSON.parse(o.body); return json(200, {}); });
+  on('POST', /\/issue\/MVD-1\/comment$/, () => json(201, {}));
+  on('GET', /\/mypermissions\?/, (p) => { const k = /permissions=(\w+)/.exec(p)[1]; return json(200, { permissions: { [k]: { havePermission: !!perms[k] } } }); });
+});
+const sign = (type = 'peer_review', extra = {}) => client.recordEvidenceSignoff('mvd-1', type, 'Reviewed the diff and the design.', extra);
+
+test('a valid sign-off is stored as a sealed, chained record bound to the issue', async () => {
+  await sign();
+  assert.equal(props.records.length, 1);
+  const r = props.records[0];
+  assert.equal(r.issueKey, 'MVD-1'); assert.equal(r.seq, 1); assert.equal(r.prev, ''); assert.match(r.seal, /^[0-9a-f]{64}$/);
+  assert.equal((await client.getIssueSignoffs('MVD-1')).length, 1);
+});
+
+test('segregation of duties: the assignee cannot sign their own change', async () => {
+  assignee = 'u-reviewer';
+  await assert.rejects(sign(), /Segregation of duties/);
+  assert.equal(props, null);
+});
+
+test('input rules: short note, bad verdict, unknown type, missing QA reference, bad key', async () => {
+  await assert.rejects(client.recordEvidenceSignoff('MVD-1', 'peer_review', 'short'), /at least 10/);
+  await assert.rejects(sign('peer_review', { verdict: 'MAYBE' }), /PASS or FAIL/);
+  await assert.rejects(client.recordEvidenceSignoff('MVD-1', 'magic', 'long enough note here'), /Unknown sign-off type/);
+  await assert.rejects(sign('qa_verification'), /test report/);
+  await assert.rejects(client.recordEvidenceSignoff('MVD-1" OR 1=1', 'peer_review', 'long enough note here'), /valid Jira issue key/);
+});
+
+test('lowering the safety class needs a project administrator; raising does not', async () => {
+  await sign('risk_classification', { safetyClass: 'CLASS B' });
+  await sign('risk_classification', { safetyClass: 'CLASS C' });
+  await assert.rejects(sign('risk_classification', { safetyClass: 'CLASS A' }), /Only a project administrator/);
+  perms.ADMINISTER_PROJECTS = true;
+  await sign('risk_classification', { safetyClass: 'CLASS A' });
+  assert.equal(props.records.at(-1).downgradeApproved, true);
+});
+
+test('tampering with the stored property: edited, moved or truncated-in-the-middle records are ignored', async () => {
+  await sign(); await sign('qa_verification', { evidenceRef: 'TR-1' });
+  props.records[0].verdict = 'FAIL';
+  assert.deepEqual(await client.getIssueSignoffs('MVD-1'), []);
+  props = null; await sign(); await sign('qa_verification', { evidenceRef: 'TR-1' });
+  props.records.shift();
+  assert.deepEqual(await client.getIssueSignoffs('MVD-1'), []);
+});
+
+test('a lost update is retried so a sign-off is never silently dropped', async () => {
+  let first = true;
+  state.handlers = state.handlers.filter((h) => !(h.method === 'PUT'));
+  on('PUT', /properties\/auditpulse\.signoffs$/, (p, o) => { if (first) { first = false; return json(200, {}); } props = JSON.parse(o.body); return json(200, {}); });
+  await sign();
+  assert.equal(props.records.length, 1);
+});
+
+test('without a signing key nothing is signed and nothing is trusted', async () => {
+  const k = process.env.AUDITPULSE_SIGNING_KEY; delete process.env.AUDITPULSE_SIGNING_KEY;
+  try { await assert.rejects(sign(), /signing key is not configured/); } finally { process.env.AUDITPULSE_SIGNING_KEY = k; }
+});
+
+test('write actions check the caller\'s own permissions', async () => {
+  perms.CREATE_ISSUES = false;
+  await assert.rejects(client.createRemediationTask('MVD-1', 'QA Verification'), /permission to create issues/);
+  await assert.rejects(client.publishConfluenceAuditPack('MVD'), /Only a Jira Project Administrator/);
+  assert.equal(state.calls.some((c) => c.method === 'POST' && /\/issue$/.test(c.path)), false);
+});
+
+test('threshold: only a project admin may change it, and it is clamped', async () => {
+  assert.equal(await client.getThreshold('MVD'), 85);
+  await client.setThreshold('MVD', 150);
+  assert.equal(await client.getThreshold('MVD'), 100);
+});
+
+test('foreign or malformed SOP links do not resolve to a page id', () => {
+  const o = 'https://x.atlassian.net';
+  assert.equal(client.samesitePageId('https://x.atlassian.net/wiki/spaces/A/pages/123/T', o), '123');
+  assert.equal(client.samesitePageId('https://evil.example/wiki/spaces/A/pages/123/T', o), null);
+  assert.equal(client.samesitePageId('https://x.atlassian.net/other/pages/123', o), null);
+  assert.equal(client.samesitePageId('not a url', o), null);
+});

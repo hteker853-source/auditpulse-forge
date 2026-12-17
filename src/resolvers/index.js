@@ -12,6 +12,7 @@ import {
   loadDemoScenario,
   setThreshold,
 } from '../services/atlassianClient';
+import { clampThreshold } from '../services/inputs';
 
 const resolver = new Resolver();
 
@@ -86,13 +87,13 @@ resolver.define('saveProjectConfig', async ({ context, payload }) => {
   if (!isAdmin) {
     throw new Error('Only Jira Project Administrators can modify Release Gate thresholds.');
   }
-  const threshold = Math.max(85, Math.min(100, Number(payload?.releaseGateThreshold || 85)));
+  const threshold = clampThreshold(payload?.releaseGateThreshold);
   await setThreshold(projectKey, threshold);
   return auditProject(projectKey);
 });
 
 resolver.define('getMacroMatrix', async ({ payload }) => {
-  const projectKey = String(payload?.projectKey || '').trim().toUpperCase();
+  const projectKey = String(payload?.projectKey || '').trim().toUpperCase(); // validated again inside auditProject
   // Always evaluate live under the viewing user's permissions — never leak another user's cached data
   try {
     return await auditProject(projectKey);

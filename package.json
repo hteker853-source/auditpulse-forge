@@ -9,6 +9,7 @@
     "test": "node --test tests/*.mjs"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "eslint": "^8.56.0",
     "eslint-plugin-react-hooks": "^4.6.0"
   },

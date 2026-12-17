@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { kvs } from '@forge/kvs';
-import { sealRecord, verifyRecord } from './seal';
+import { sealRecord, sealChain, verifyChain } from './seal';
+import { normIssueKey, normProjectKey, cleanText, clampThreshold } from './inputs';
 import api, { route } from '@forge/api';
 import {
   evaluateIssue,
@@ -34,6 +35,13 @@ export async function checkProjectAdmin(projectKey) {
   return Boolean(data?.permissions?.ADMINISTER_PROJECTS?.havePermission);
 }
 
+/** Whether the calling user holds a Jira project permission (evaluated as that user, never as the app). */
+export async function hasProjectPermission(projectKey, permission) {
+  const res = await api.asUser().requestJira(route`/rest/api/3/mypermissions?projectKey=${projectKey}&permissions=${permission}`);
+  if (!res.ok) return false;
+  return Boolean((await res.json())?.permissions?.[permission]?.havePermission);
+}
+
 const ISSUE_FIELDS = 'summary,description,status,priority,assignee,labels,attachment,project';
 
 /**
@@ -49,6 +57,15 @@ const sealKey = () => {
   if (!k || k.length < 24) throw new Error('AuditPulse signing key is not configured; nothing can be signed or trusted.');
   return k;
 };
+const currentKid = () => process.env.AUDITPULSE_KEY_ID || 'k1';
+/** Key rotation: set AUDITPULSE_KEY_ID to a new id and AUDITPULSE_SIGNING_KEY to the new key; keep the old key as
+ *  AUDITPULSE_SIGNING_KEY_PREV with AUDITPULSE_KEY_ID_PREV so existing records still verify until they are re-sealed. */
+const keyFor = (kid) => {
+  if (kid === currentKid()) return sealKey();
+  const prev = process.env.AUDITPULSE_SIGNING_KEY_PREV;
+  if (prev && kid && kid === process.env.AUDITPULSE_KEY_ID_PREV) return prev;
+  return null;
+};
 export { sealRecord };
 
 export async function getIssueSignoffs(issueKey) {
@@ -56,26 +73,27 @@ export async function getIssueSignoffs(issueKey) {
   if (res.status === 404) return [];
   if (!res.ok) throw new Error(`Cannot read sign-offs of ${issueKey}: ${res.status}`);
   const list = (await res.json())?.value?.records;
-  if (!Array.isArray(list)) return [];
-  const key = sealKey();
-  return list.filter((r) => verifyRecord(r, key));
+  sealKey(); // fail closed when the key is missing
+  const { ok, records } = verifyChain(issueKey, list, keyFor);
+  if (!ok) console.warn(`[AuditPulse] sign-off chain of ${issueKey} is broken; all its evidence is ignored.`);
+  return records;
 }
 
 export async function saveIssueSignoffs(issueKey, records) {
-  const key = sealKey();
-  const sealed = records.slice(-40).map((r) => ({ ...r, seal: sealRecord(r, key) }));
+  const sealed = sealChain(issueKey, records, sealKey(), currentKid());
   const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${SIGNOFF_PROP}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ records: sealed }),
   });
   if (!res.ok) throw new Error(`Could not store the sign-off for ${issueKey}: ${res.status}`);
+  return sealed;
 }
 
 /** The gate threshold stays in Forge storage (per installation): project properties would need a wider scope. */
 export async function getThreshold(projectKey) {
   const cfg = await kvs.get(`audit:config:${projectKey}`);
-  return Math.max(85, Math.min(100, Number(cfg?.releaseGateThreshold) || 85));
+  return clampThreshold(cfg?.releaseGateThreshold);
 }
 
 export async function setThreshold(projectKey, releaseGateThreshold) {
@@ -109,7 +127,7 @@ export function samesitePageId(url, origin) {
     if (u.origin !== origin || !u.pathname.startsWith('/wiki/')) return null;
     return u.pathname.match(/\/pages\/(\d+)/)?.[1] || u.searchParams.get('pageId');
   } catch {
-    return null;
+    return null; // not a URL: not a link to this site
   }
 }
 
@@ -151,7 +169,8 @@ async function fetchIssue(client, issueKey) {
 }
 
 /** Evaluates one issue live. Nothing is read from a cache. */
-export async function auditSingleIssue(issueKey, { useAsApp = false } = {}) {
+export async function auditSingleIssue(rawIssueKey, { useAsApp = false } = {}) {
+  const issueKey = normIssueKey(rawIssueKey);
   const client = getClient(useAsApp);
   const [issue, origin] = await Promise.all([fetchIssue(client, issueKey), siteOrigin(client)]);
   const threshold = await getThreshold(issue.fields.project.key);
@@ -162,8 +181,8 @@ export async function auditSingleIssue(issueKey, { useAsApp = false } = {}) {
  * Evaluates every change in a project (cursor pagination). Sub-tasks and AuditPulse remediation
  * items are out of scope. If the scan is truncated the release gate fails closed.
  */
-export async function auditProject(projectKey, { useAsApp = false } = {}) {
-  if (!/^[A-Z][A-Z0-9_]+$/.test(projectKey || '')) throw new Error('A valid Jira project key is required.');
+export async function auditProject(rawProjectKey, { useAsApp = false } = {}) {
+  const projectKey = normProjectKey(rawProjectKey);
   const client = getClient(useAsApp);
   const jql = `project = "${projectKey}" AND issuetype not in subTaskIssueTypes() AND (labels is EMPTY OR labels != "auditpulse-remediation") ORDER BY key ASC`;
 
@@ -210,7 +229,9 @@ export async function searchConfluenceSops(queryText = '', { useAsApp = false } 
 }
 
 /** Links a Confluence page to a Jira issue. Whether it counts is decided by its label. */
-export async function linkSopToIssue(issueKey, sopUrl, sopTitle, { useAsApp = false } = {}) {
+export async function linkSopToIssue(rawIssueKey, sopUrl, sopTitle, { useAsApp = false } = {}) {
+  const issueKey = normIssueKey(rawIssueKey);
+  sopTitle = cleanText(sopTitle, 200) || 'Confluence SOP';
   const client = getClient(useAsApp);
   const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`, {
     method: 'POST',
@@ -227,7 +248,8 @@ const SIGNOFF_TYPES = ['peer_review', 'qa_verification', 'risk_classification'];
  * Records an attributable sign-off for the change as it reads right now. Only a signed-in person
  * can sign: no Rovo or MCP action exposes this function.
  */
-export async function recordEvidenceSignoff(issueKey, evidenceType, note, { safetyClass = '', verdict = 'PASS', evidenceRef = '' } = {}) {
+export async function recordEvidenceSignoff(rawIssueKey, evidenceType, note, { safetyClass = '', verdict = 'PASS', evidenceRef = '' } = {}) {
+  const issueKey = normIssueKey(rawIssueKey);
   if (!SIGNOFF_TYPES.includes(evidenceType)) throw new Error('Unknown sign-off type.');
   if (!['PASS', 'FAIL'].includes(verdict)) throw new Error('Verdict must be PASS or FAIL.');
   const cleanNote = String(note || '').trim().slice(0, 1000);
@@ -251,7 +273,7 @@ export async function recordEvidenceSignoff(issueKey, evidenceType, note, { safe
   let downgradeApproved = false;
   if (evidenceType === 'risk_classification') {
     const current = resolveSafetyClass(existing, issue.fields.labels);
-    if (current && safetyClass < current) {
+    if (current && SAFETY_CLASSES.indexOf(safetyClass) < SAFETY_CLASSES.indexOf(current)) {
       if (!(await checkProjectAdmin(issue.fields.project.key))) {
         throw new Error(`Only a project administrator can lower the safety class from ${current} to ${safetyClass}.`);
       }
@@ -272,7 +294,16 @@ export async function recordEvidenceSignoff(issueKey, evidenceType, note, { safe
     fingerprint: changeFingerprint(issue),
     timestamp: new Date().toISOString(),
   };
-  await saveIssueSignoffs(issueKey, [...existing, record]);
+  // Detect lost updates from two signers at once: write, re-read, and retry if our record is not the one at its place.
+  let stored = false;
+  let base = existing;
+  for (let attempt = 0; attempt < 3 && !stored; attempt++) {
+    await saveIssueSignoffs(issueKey, [...base, record]);
+    const after = await getIssueSignoffs(issueKey);
+    stored = after.some((r) => r.id === record.id);
+    if (!stored) base = after;
+  }
+  if (!stored) throw new Error('Another sign-off was written at the same moment; please try again.');
 
   // A readable trace in the issue history. The comment itself is never counted as evidence.
   const label = { peer_review: 'Peer review', qa_verification: 'QA verification', risk_classification: `Risk classification ${record.safetyClass}` }[evidenceType];
@@ -291,13 +322,20 @@ export async function recordEvidenceSignoff(issueKey, evidenceType, note, { safe
  * Creates a deduplicated compliance remediation Sub-task (or linked remediation Task excluded from audit).
  */
 export async function createRemediationTask(
-  issueKey,
-  controlName,
-  standardClause = 'IEC 62304 / SOC 2 CC8.1',
+  rawIssueKey,
+  rawControlName,
+  rawStandardClause = 'IEC 62304 / SOC 2 CC8.1',
   { useAsApp = false } = {}
 ) {
+  const issueKey = normIssueKey(rawIssueKey);
+  const controlName = cleanText(rawControlName, 120);
+  if (controlName.length < 3) throw new Error('Name the missing control (at least 3 characters).');
+  const standardClause = cleanText(rawStandardClause, 120) || 'IEC 62304 / SOC 2 CC8.1';
   const client = getClient(useAsApp);
   const projectKey = issueKey.split('-')[0];
+  if (!useAsApp && !(await hasProjectPermission(projectKey, 'CREATE_ISSUES'))) {
+    throw new Error(`You do not have permission to create issues in ${projectKey}.`);
+  }
   const expectedSummary = `[AuditPulse Remediation] ${controlName} for ${issueKey}`;
 
   // Deduplication check: avoid creating duplicate remediation tasks for the same control
@@ -415,7 +453,12 @@ export async function listConfluenceSpaces({ useAsApp = false } = {}) {
 /**
  * Publishes a timestamped, versioned Confluence Audit Evidence Pack with SHA-256 snapshot digest.
  */
-export async function publishConfluenceAuditPack(projectKey, preferredSpaceKey = '', { useAsApp = false } = {}) {
+export async function publishConfluenceAuditPack(rawProjectKey, preferredSpaceKey = '', { useAsApp = false } = {}) {
+  const projectKey = normProjectKey(rawProjectKey);
+  preferredSpaceKey = cleanText(preferredSpaceKey, 40);
+  if (!useAsApp && !(await checkProjectAdmin(projectKey))) {
+    throw new Error('Only a Jira Project Administrator can publish the audit evidence pack.');
+  }
   const client = getClient(useAsApp);
   const summary = await auditProject(projectKey, { useAsApp });
   const spaces = await listConfluenceSpaces({ useAsApp });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sealRecord, verifyRecord } from '../src/services/seal.js';
+import { sealRecord, verifyRecord, sealChain, verifyChain, MAX_RECORDS } from '../src/services/seal.js';
 
 const KEY = 'k'.repeat(40);
 const rec = () => ({
@@ -33,4 +33,46 @@ test('without a proper key nothing can be sealed and nothing verifies', () => {
   assert.throws(() => sealRecord(rec(), ''), /signing key/);
   assert.throws(() => sealRecord(rec(), 'short'), /signing key/);
   assert.equal(verifyRecord(sealed(), ''), false);
+});
+
+const keyFor = (kid) => (kid === 'k1' ? KEY : kid === 'old' ? 'o'.repeat(40) : null);
+const chain = (issue = 'MVD-1', n = 3) => sealChain(issue, Array.from({ length: n }, (_, i) => ({ ...rec(), id: 'r' + i })), KEY, 'k1');
+
+test('an intact chain verifies and survives a JSON round trip', () => {
+  const c = JSON.parse(JSON.stringify(chain()));
+  const v = verifyChain('MVD-1', c, keyFor);
+  assert.equal(v.ok, true); assert.equal(v.records.length, 3);
+});
+
+test('a record copied to another issue breaks the chain (replay)', () => {
+  assert.equal(verifyChain('MVD-2', chain('MVD-1'), keyFor).ok, false);
+});
+
+test('deleting a record from the middle, or reordering, breaks the chain (rollback)', () => {
+  const c = chain();
+  assert.equal(verifyChain('MVD-1', [c[0], c[2]], keyFor).ok, false);
+  assert.equal(verifyChain('MVD-1', [c[1], c[0], c[2]], keyFor).ok, false);
+  assert.equal(verifyChain('MVD-1', [c[1], c[2]], keyFor).ok, false);
+});
+
+test('a broken chain yields no records at all (fail closed), a forged extra record too', () => {
+  const c = chain(); c[1].verdict = 'FAIL';
+  assert.deepEqual(verifyChain('MVD-1', c, keyFor).records, []);
+  assert.equal(verifyChain('MVD-1', [...chain(), { ...rec(), seq: 4, seal: '00'.repeat(32) }], keyFor).ok, false);
+});
+
+test('known limit: dropping the newest records leaves a valid shorter chain', () => {
+  assert.equal(verifyChain('MVD-1', chain().slice(0, 2), keyFor).ok, true);
+});
+
+test('key rotation: records sealed under an older key id still verify; unknown key ids do not', () => {
+  const old = sealChain('MVD-1', [rec()], 'o'.repeat(40), 'old');
+  assert.equal(verifyChain('MVD-1', old, keyFor).ok, true);
+  assert.equal(verifyChain('MVD-1', sealChain('MVD-1', [rec()], KEY, 'zzz'), keyFor).ok, false);
+});
+
+test('re-sealing an existing chain after appending keeps it valid; the size limit is enforced', () => {
+  const grown = sealChain('MVD-1', [...chain(), { ...rec(), id: 'new' }], KEY, 'k1');
+  assert.equal(verifyChain('MVD-1', grown, keyFor).records.length, 4);
+  assert.throws(() => sealChain('MVD-1', Array.from({ length: MAX_RECORDS + 1 }, () => rec()), KEY, 'k1'));
 });

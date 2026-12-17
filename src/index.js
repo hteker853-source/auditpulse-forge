@@ -62,7 +62,6 @@ export const rovoEvaluateIssue = async (payload) => {
 export const rovoEvaluateProject = async (payload) => {
   const projectKey = payload?.projectKey || payload?.context?.jira?.projectKey;
   if (!projectKey) return { error: 'Please specify a Jira project key.' };
-  console.log('[AuditPulse Rovo/MCP] evaluate-project-readiness', JSON.stringify({ projectKey, context: payload?.context ? Object.keys(payload.context) : null, cloudId: payload?.context?.cloudId, moduleKey: payload?.context?.moduleKey, installContext: payload?.context?.installContext }));
   const summary = await auditProject(projectKey);
   return {
     projectKey: summary.projectKey,
