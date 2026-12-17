@@ -1,6 +1,6 @@
 # Demo video: script and captions
 
-Video (Unlisted): https://youtu.be/9RN1Z7GyWFY · about 2 min 20 s · narration by a synthetic voice.
+Video (Unlisted): https://youtu.be/GvEO-CB6OWo · about 3 min 30 s · narration by a synthetic voice (Chatterbox, open model, generated on a Colab GPU).
 
 Honest note on the footage: the dashboard, issue-panel and Rovo scenes are real screen captures of the live demo site (sped up where it waits for the page). The MCP scene is a live recording in real time: the external client (`docs/evidence/mcp_client.py`) runs against the production app while a browser records its streaming output (recorder: `video/rec_mcp.py`; log of that run: `docs/evidence/transcript_recorded_run.txt`). The tamper scene is still a typeset card of `docs/evidence/tamper_test.txt`.
 
