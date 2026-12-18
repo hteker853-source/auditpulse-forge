@@ -497,7 +497,7 @@ const App = () => {
           <Stack space="space.100">
             <Heading as="h4">Signed evidence history ({audit.signoffs.length})</Heading>
             {audit.signoffs.slice(-6).reverse().map((r) => {
-              const fpOk = r.fingerprint === audit.fingerprint;
+              const fpOk = r.fingerprint === audit.fingerprint || (r.fingerprint?.length === 16 && audit.fingerprint?.startsWith(r.fingerprint));
               const sopOk = r.v < 3 || r.sopSnapshot === undefined || r.sopSnapshot === audit.sopSnapshot;
               const stateTag = !fpOk ? 'VOID (edited)' : !sopOk ? 'VOID (SOP updated)' : r.verdict;
               return (

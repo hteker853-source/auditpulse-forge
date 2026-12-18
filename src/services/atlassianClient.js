@@ -687,7 +687,7 @@ export async function publishConfluenceAuditPack(rawProjectKey, preferredSpaceKe
   const ledger = summary.issues
     .flatMap((i) =>
       i.signoffs.map((g) => {
-        const fpOk = g.fingerprint === i.fingerprint;
+        const fpOk = g.fingerprint === i.fingerprint || (g.fingerprint?.length === 16 && i.fingerprint?.startsWith(g.fingerprint));
         const sopOk = g.v < 3 || g.sopSnapshot === undefined || g.sopSnapshot === i.sopSnapshot;
         const stateText = !fpOk ? 'Void (change edited)' : !sopOk ? 'Void (SOP version changed)' : g.type === 'break_glass' ? 'Emergency Override (24h TTL)' : 'Current';
         return { key: i.issueKey, stateText, ...g };
