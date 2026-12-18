@@ -46,7 +46,8 @@ export const rovoEvaluateIssue = async (payload) => {
 export const rovoEvaluateProject = async (payload) => {
   const projectKey = payload?.projectKey || payload?.context?.jira?.projectKey;
   if (!projectKey) return { error: 'Please specify a Jira project key.' };
-  const summary = await auditProject(projectKey);
+  const fixVersion = payload?.fixVersion || '';
+  const summary = await auditProject(projectKey, { fixVersion });
   return {
     projectKey: summary.projectKey,
     averageScoreInfoOnly: summary.averageScore,

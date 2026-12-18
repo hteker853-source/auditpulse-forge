@@ -3,104 +3,104 @@
 > node --test tests/*.mjs
 
 [AuditPulse] sign-off chain of MVD-1 is broken; all its evidence is ignored.
-[AuditPulse] sign-off property of MVD-1 was deleted while an anchor exists; failing closed.
 [AuditPulse] sign-off chain of MVD-1 is broken; all its evidence is ignored.
 [AuditPulse] sign-off property of MVD-1 was deleted while an anchor exists; failing closed.
 [AuditPulse] sign-off history of MVD-1 was truncated or replaced; its evidence is ignored.
 [AuditPulse] sign-off chain of MVD-1 is broken; all its evidence is ignored.
 [AuditPulse] sign-off chain of MVD-1 is broken; all its evidence is ignored.
+[AuditPulse] sign-off chain of MVD-1 is broken; all its evidence is ignored.
 [AuditPulse] sign-off property of MVD-1 was deleted while an anchor exists; failing closed.
-✔ a valid sign-off is stored as a sealed, chained record bound to the issue (8.631443ms)
-✔ segregation of duties: the assignee cannot sign their own change (1.050023ms)
-✔ input rules: short note, bad verdict, unknown type, missing QA reference, bad key (0.429158ms)
-✔ lowering the safety class needs a project administrator; raising does not (3.522169ms)
-✔ tampering with the stored property: edited, moved or truncated-in-the-middle records are ignored (11.188411ms)
-✔ a lost update is retried so a sign-off is never silently dropped (1.717196ms)
-✔ without a signing key nothing is signed and nothing is trusted (0.433757ms)
-✔ write actions check the caller's own permissions (1.306612ms)
-✔ threshold: only a project admin may change it, and it is clamped (0.374414ms)
-✔ foreign or malformed SOP links do not resolve to a page id (0.424358ms)
-✔ rollback anchor: deleting the newest sign-off (a recent FAIL) makes the issue evidence be ignored (6.540585ms)
-✔ rollback anchor does not disturb normal appends (1.794132ms)
-✔ a broken history is quarantined before a new sign-off, and the audit flags it (2.555535ms)
-✔ break-glass override requires project admin and >=30 char justification, sealed as v3 (1.000969ms)
-✔ read-only user without EDIT_ISSUES cannot record a sign-off (0.227674ms)
-✔ 404 rollback-anchor bypass: deleting the sign-off property via REST triggers broken=true (0.746925ms)
-(node:965536) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/complianceEngine.js is not specified and it doesn't parse as CommonJS.
+✔ a valid sign-off is stored as a sealed, chained record bound to the issue (7.942919ms)
+✔ segregation of duties: the assignee cannot sign their own change (0.808963ms)
+✔ input rules: short note, bad verdict, unknown type, missing QA reference, bad key (0.412267ms)
+✔ lowering the safety class needs a project administrator; raising does not (4.95485ms)
+✔ tampering with the stored property: edited, moved or truncated-in-the-middle records are ignored (9.754326ms)
+✔ a lost update is retried so a sign-off is never silently dropped (1.68317ms)
+✔ without a signing key nothing is signed and nothing is trusted (0.546403ms)
+✔ write actions check the caller's own permissions (1.10634ms)
+✔ threshold: only a project admin may change it, and it is clamped (0.267731ms)
+✔ foreign or malformed SOP links do not resolve to a page id (0.445529ms)
+✔ rollback anchor: deleting the newest sign-off (a recent FAIL) makes the issue evidence be ignored (5.004736ms)
+✔ rollback anchor does not disturb normal appends (5.347429ms)
+✔ a broken history is quarantined before a new sign-off, and the audit flags it (4.627886ms)
+✔ break-glass override requires project admin and >=30 char justification, sealed as v3 (1.312723ms)
+✔ read-only user without EDIT_ISSUES cannot record a sign-off (0.537314ms)
+✔ 404 rollback-anchor bypass: deleting the sign-off property via REST triggers broken=true (0.981112ms)
+(node:968678) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/complianceEngine.js is not specified and it doesn't parse as CommonJS.
 Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
 To eliminate this warning, add "type": "module" to /home/gh/yarisma-projeleri/codegeist/auditpulse/package.json.
 (Use `node --trace-warnings ...` to show where the warning was created)
-✔ fully evidenced Class C change is audit ready (3.763358ms)
-✔ free text, attachments and sub-task titles never pass a control (0.42961ms)
-✔ a later FAIL revokes an earlier PASS and blocks (1.982421ms)
-✔ editing the change after approval voids the signatures (0.747095ms)
-✔ assignee cannot approve their own change, peer or QA (0.46649ms)
-✔ unassigned change cannot show independence (0.249236ms)
-✔ Class C needs two different reviewers (0.283029ms)
-✔ QA without a named test report does not pass (0.252982ms)
-✔ a linked page only counts when it carries an SOP label (0.276678ms)
-✔ Class C is never downgraded without an approved downgrade (1.301682ms)
-✔ prose never sets a safety class (0.297046ms)
-✔ release gate fails if any single change is not ready, whatever the average (0.572894ms)
-✔ suggested pages never add to the score (0.155788ms)
-✔ four-eyes: peer review and QA by the same person never pass, for every safety class (0.242022ms)
-✔ records from the sample-data loader count only on issues labelled auditpulse-demo (0.30466ms)
-✔ v3 sign-offs are voided when a linked approved SOP version changes or is added after signing (0.30936ms)
-✔ emergency break-glass override enforces 24h TTL, non-self SoD, and voids on edit (0.433797ms)
-(node:965537) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/inputs.js is not specified and it doesn't parse as CommonJS.
+✔ fully evidenced Class C change is audit ready (3.566973ms)
+✔ free text, attachments and sub-task titles never pass a control (0.364957ms)
+✔ a later FAIL revokes an earlier PASS and blocks (0.595297ms)
+✔ editing the change after approval voids the signatures (2.337158ms)
+✔ assignee cannot approve their own change, peer or QA (0.583542ms)
+✔ unassigned change cannot show independence (0.255649ms)
+✔ Class C needs two different reviewers (0.694203ms)
+✔ QA without a named test report does not pass (0.463083ms)
+✔ a linked page only counts when it carries an SOP label (0.392318ms)
+✔ Class C is never downgraded without an approved downgrade (0.979729ms)
+✔ prose never sets a safety class (0.306234ms)
+✔ release gate fails if any single change is not ready, whatever the average (0.589584ms)
+✔ suggested pages never add to the score (0.175446ms)
+✔ four-eyes: peer review and QA by the same person never pass, for every safety class (0.221482ms)
+✔ records from the sample-data loader count only on issues labelled auditpulse-demo (0.357291ms)
+✔ v3 sign-offs are voided when a linked approved SOP version changes or is added after signing (0.350308ms)
+✔ emergency break-glass override enforces 24h TTL, non-self SoD, and voids on edit (0.355359ms)
+(node:968684) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/inputs.js is not specified and it doesn't parse as CommonJS.
 Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
 To eliminate this warning, add "type": "module" to /home/gh/yarisma-projeleri/codegeist/auditpulse/package.json.
 (Use `node --trace-warnings ...` to show where the warning was created)
-✔ issue and project keys are normalised and strictly validated (1.76726ms)
-✔ threshold is clamped to 85..100 and NaN falls back to 100 (0.201254ms)
-✔ cleanText strips control characters and caps the length (0.215371ms)
-✔ no Rovo action or MCP tool can sign: only the four read/remediate/publish handlers are exposed (1.6516ms)
-✔ the app declares no external egress and no delete/admin scopes (0.22511ms)
-(node:965544) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/retry.js is not specified and it doesn't parse as CommonJS.
+✔ issue and project keys are normalised and strictly validated (1.923258ms)
+✔ threshold is clamped to 85..100 and NaN falls back to 100 (0.221783ms)
+✔ cleanText strips control characters and caps the length (0.323226ms)
+✔ no Rovo action or MCP tool can sign: only the four read/remediate/publish handlers are exposed (1.34727ms)
+✔ the app declares no external egress and no delete/admin scopes (0.222304ms)
+(node:968691) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/retry.js is not specified and it doesn't parse as CommonJS.
 Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
 To eliminate this warning, add "type": "module" to /home/gh/yarisma-projeleri/codegeist/auditpulse/package.json.
 (Use `node --trace-warnings ...` to show where the warning was created)
-✔ 429 then 200 is retried and succeeds (1.556519ms)
-✔ a persistent 503 gives up after 3 tries and returns the last response (caller decides) (0.313519ms)
-✔ a thrown network error is retried, then re-thrown when it persists (1.130827ms)
-✔ client errors (400, 403, 404) are never retried (1.693009ms)
-✔ Retry-After is honoured but capped at 2 s; default backoff doubles (0.207587ms)
-✔ rovoEvaluateIssue returns missingControls, chainBroken, and breakGlassActive (5.625109ms)
-✔ rovoEvaluateProject returns gateRule, counts, and blockingIssues with breakGlass/chainBroken fields (3.303421ms)
-✔ rovoCreateRemediation validates inputs and enforces CREATE_ISSUES permission (0.971804ms)
-✔ rovoGenerateAuditPack validates inputs and enforces ADMINISTER_PROJECTS permission (1.545578ms)
-(node:965561) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/seal.js is not specified and it doesn't parse as CommonJS.
+✔ 429 then 200 is retried and succeeds (1.257498ms)
+✔ a persistent 503 gives up after 3 tries and returns the last response (caller decides) (0.202077ms)
+✔ a thrown network error is retried, then re-thrown when it persists (0.919964ms)
+✔ client errors (400, 403, 404) are never retried (1.353803ms)
+✔ Retry-After is honoured but capped at 2 s; default backoff doubles (0.19354ms)
+✔ rovoEvaluateIssue returns missingControls, chainBroken, and breakGlassActive (5.296372ms)
+✔ rovoEvaluateProject returns gateRule, counts, and blockingIssues with breakGlass/chainBroken fields (2.131155ms)
+✔ rovoCreateRemediation validates inputs and enforces CREATE_ISSUES permission (1.496875ms)
+✔ rovoGenerateAuditPack validates inputs and enforces ADMINISTER_PROJECTS permission (0.818783ms)
+(node:968708) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/seal.js is not specified and it doesn't parse as CommonJS.
 Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
 To eliminate this warning, add "type": "module" to /home/gh/yarisma-projeleri/codegeist/auditpulse/package.json.
 (Use `node --trace-warnings ...` to show where the warning was created)
-✔ a sealed record verifies, also after a JSON round trip (2.240914ms)
-✔ changing any covered field invalidates the seal (1.153019ms)
-✔ forged, missing, malformed and wrong-key seals are all rejected (0.339998ms)
-✔ without a proper key nothing can be sealed and nothing verifies (0.67619ms)
-✔ an intact chain verifies and survives a JSON round trip (0.737536ms)
-✔ a record copied to another issue breaks the chain (replay) (0.241391ms)
-✔ deleting a record from the middle, or reordering, breaks the chain (rollback) (0.552003ms)
-✔ a broken chain yields no records at all (fail closed), a forged extra record too (0.94408ms)
-✔ the chain alone cannot see dropped newest records (the app-storage anchor does; see client tests) (0.940624ms)
-✔ key rotation: records sealed under an older key id still verify; unknown key ids do not (0.776942ms)
-✔ re-sealing an existing chain after appending keeps it valid; the size limit is enforced (0.574565ms)
-✔ v2 records seal who was assignee and reporter at signing time (0.532485ms)
-✔ v3 records seal sopSnapshot and use site-derived HKDF keys (cross-site replay rejected) (1.405921ms)
+✔ a sealed record verifies, also after a JSON round trip (1.778702ms)
+✔ changing any covered field invalidates the seal (1.100689ms)
+✔ forged, missing, malformed and wrong-key seals are all rejected (0.355727ms)
+✔ without a proper key nothing can be sealed and nothing verifies (0.783504ms)
+✔ an intact chain verifies and survives a JSON round trip (0.648167ms)
+✔ a record copied to another issue breaks the chain (replay) (0.276578ms)
+✔ deleting a record from the middle, or reordering, breaks the chain (rollback) (0.588462ms)
+✔ a broken chain yields no records at all (fail closed), a forged extra record too (1.073488ms)
+✔ the chain alone cannot see dropped newest records (the app-storage anchor does; see client tests) (0.329007ms)
+✔ key rotation: records sealed under an older key id still verify; unknown key ids do not (0.507398ms)
+✔ re-sealing an existing chain after appending keeps it valid; the size limit is enforced (0.358533ms)
+✔ v2 records seal who was assignee and reporter at signing time (0.381949ms)
+✔ v3 records seal sopSnapshot and use site-derived HKDF keys (cross-site replay rejected) (0.970402ms)
 [AuditPulse validator] MVD-1: Cannot read sign-offs of MVD-1: 500
 [AuditPulse validator] x" OR 1=1: That is not a valid Jira issue key (example: MVD-7).
-✔ validator: an issue without evidence is refused with a readable message (4.608101ms)
-✔ validator fails closed when Jira cannot be read (0.716085ms)
-✔ validator fails closed for a malformed issue key (0.315021ms)
-(node:965585) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/seal.js is not specified and it doesn't parse as CommonJS.
+✔ validator: an issue without evidence is refused with a readable message (3.969391ms)
+✔ validator fails closed when Jira cannot be read (0.613219ms)
+✔ validator fails closed for a malformed issue key (0.312917ms)
+(node:968732) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/seal.js is not specified and it doesn't parse as CommonJS.
 Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
 To eliminate this warning, add "type": "module" to /home/gh/yarisma-projeleri/codegeist/auditpulse/package.json.
 (Use `node --trace-warnings ...` to show where the warning was created)
-✔ validator retries a transient 503 on the evidence read before deciding (301.792676ms)
-✔ resolver getIssueAudit without any issue key answers with an error, not a crash (1.285422ms)
-✔ resolvers reject incomplete payloads (0.974469ms)
-✔ saveProjectConfig is refused for non-administrators (0.47717ms)
-✔ getMacroMatrix returns a readable error instead of throwing on bad access (0.671802ms)
-✔ validator allows transition when a valid break-glass override is sealed for the issue (4.41456ms)
+✔ validator retries a transient 503 on the evidence read before deciding (302.379234ms)
+✔ resolver getIssueAudit without any issue key answers with an error, not a crash (1.97181ms)
+✔ resolvers reject incomplete payloads (1.35748ms)
+✔ saveProjectConfig is refused for non-administrators (0.683814ms)
+✔ getMacroMatrix returns a readable error instead of throwing on bad access (0.74989ms)
+✔ validator allows transition when a valid break-glass override is sealed for the issue (4.886561ms)
 ℹ tests 69
 ℹ suites 0
 ℹ pass 69
@@ -108,4 +108,4 @@ To eliminate this warning, add "type": "module" to /home/gh/yarisma-projeleri/co
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 527.384928
+ℹ duration_ms 550.317719

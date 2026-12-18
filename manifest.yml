@@ -64,13 +64,18 @@ modules:
       name: Evaluate Project Audit Readiness
       function: rovoEvaluateProject
       actionVerb: GET
-      description: Scans all changes in a Jira project against signed evidence and linked procedures, and returns overall release audit readiness metrics and blocking gaps.
+      description: Scans changes in a Jira project (optionally scoped to a fixVersion) against signed evidence and linked procedures, returning release audit readiness metrics and blocking gaps.
       inputs:
         projectKey:
           title: Jira Project Key
           type: string
           required: true
           description: The Jira project key to audit (for example, MVD).
+        fixVersion:
+          title: Fix Version (optional)
+          type: string
+          required: false
+          description: Optional Jira release/fixVersion name to narrow the audit scope.
 
     - key: create-evidence-subtask
       name: Create Evidence Remediation Sub-task

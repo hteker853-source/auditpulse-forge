@@ -48,9 +48,9 @@ test('saveProjectConfig is refused for non-administrators', async () => {
   await assert.rejects(r.handler.saveProjectConfig({ context: {}, payload: { projectKey: 'MVD', releaseGateThreshold: 90 } }), /Only Jira Project Administrators/);
 });
 test('getMacroMatrix returns a readable error instead of throwing on bad access', async () => {
-  on('GET', /\/search\/jql/, () => json(403, {}));
+  on('POST', /\/search\/jql/, () => json(403, {}));
   const out = await r.handler.getMacroMatrix({ payload: { projectKey: 'mvd' } });
-  assert.ok(out.error || out.projectKey);
+  assert.match(out.error, /403/);
 });
 
 test('validator allows transition when a valid break-glass override is sealed for the issue', async () => {

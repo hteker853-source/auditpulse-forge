@@ -254,7 +254,7 @@ const ProjectDashboard = () => {
               onClick={() => handleCreateFix(iss.issueKey, iss.missingControls[0])}
               isDisabled={busy}
             >
-              Fix: {iss.missingControls[0].name}
+              Create Fix Sub-task ({iss.missingControls[0].name})
             </Button>
           </Stack>
         ) : (
@@ -275,7 +275,7 @@ const ProjectDashboard = () => {
           <Button appearance="default" onClick={loadDashboard} isDisabled={busy}>
             Refresh Scan
           </Button>
-          <Button appearance="primary" onClick={handlePublishPack} isDisabled={busy || !isAdmin || spaces.length === 0}>
+          <Button appearance={summary.releaseGatePassed ? 'primary' : 'default'} onClick={handlePublishPack} isDisabled={busy || !isAdmin || spaces.length === 0}>
             Publish Confluence Audit Pack
           </Button>
         </Inline>
@@ -341,7 +341,7 @@ const ProjectDashboard = () => {
       <Inline space="space.200" shouldWrap>
         <Box xcss={kpiStyle}>
           <Stack space="space.050">
-            <Heading as="h3">Average score (info only)</Heading>
+            <Heading as="h2">Average score (info only)</Heading>
             <Text><Strong>{summary.averageScore}%</Strong></Text>
             <ProgressBar ariaLabel={`Average readiness score ${summary.averageScore} percent, information only`} value={summary.averageScore / 100} appearance={summary.releaseGatePassed ? 'success' : 'default'} />
             <Text>The gate never uses this average.</Text>
@@ -349,7 +349,7 @@ const ProjectDashboard = () => {
         </Box>
         <Box xcss={kpiStyle}>
           <Stack space="space.050">
-            <Heading as="h3">Audit-Ready Changes</Heading>
+            <Heading as="h2">Audit-Ready Changes</Heading>
             <Text><Strong>{summary.readyCount} / {summary.totalIssues}</Strong></Text>
             <Lozenge appearance={summary.readyCount > 0 ? 'success' : 'default'}>
               {summary.readyCount > 0 ? 'Verified' : 'None Ready'}
@@ -358,7 +358,7 @@ const ProjectDashboard = () => {
         </Box>
         <Box xcss={kpiStyle}>
           <Stack space="space.050">
-            <Heading as="h3">Blocked Changes</Heading>
+            <Heading as="h2">Blocked Changes</Heading>
             <Text><Strong>{summary.blockedCount}</Strong></Text>
             <Lozenge appearance={summary.blockedCount > 0 ? 'removed' : 'success'}>
               {summary.blockedCount > 0 ? 'Action Required' : 'Clear'}
@@ -367,7 +367,7 @@ const ProjectDashboard = () => {
         </Box>
         <Box xcss={kpiStyle}>
           <Stack space="space.050">
-            <Heading as="h3">Approved Procedures</Heading>
+            <Heading as="h2">Approved Procedures</Heading>
             <Text><Strong>{summary.uniqueSopCount}</Strong></Text>
           </Stack>
         </Box>
@@ -441,28 +441,30 @@ const ProjectDashboard = () => {
         <TabPanel>
           <Box paddingBlockStart="space.200" xcss={cardStyle}>
             <Stack space="space.200">
-              <Heading as="h3">Confluence Audit Evidence Pack Publisher</Heading>
+              <Heading as="h2">Confluence Audit Evidence Pack Publisher</Heading>
               <Select
                 label="Target Confluence Space"
                 value={selectedSpace}
                 onChange={(val) => setSelectedSpace(val)}
                 options={spaces}
               />
-              <Button appearance="primary" onClick={handlePublishPack} isDisabled={busy}>
+              <Button appearance="primary" onClick={handlePublishPack} isDisabled={busy || !isAdmin || spaces.length === 0}>
                 Generate &amp; Publish Audit Evidence Pack
               </Button>
+              {!isAdmin && <Text>Only Jira Project Administrators can publish an Audit Evidence Pack.</Text>}
+              {spaces.length === 0 && <Text>Create at least one Confluence space on this site before publishing.</Text>}
 
-              <Heading as="h3">Try it on an empty project</Heading>
+              <Heading as="h2">Try it on an empty project</Heading>
               <Text>
                 {isAdmin
                   ? 'Creates 8 sample changes with sample procedures and sample reviewers, so you can see Audit Ready, Needs Evidence and Blocked side by side. Safe to click twice.'
                   : 'Only Jira Project Administrators can load the sample scenario.'}
               </Text>
-              <Button appearance="default" onClick={handleLoadDemo} isDisabled={busy || !isAdmin}>
+              <Button appearance="default" onClick={handleLoadDemo} isDisabled={busy || !isAdmin || spaces.length === 0}>
                 Load sample MedVantage scenario
               </Button>
 
-              <Heading as="h3">Release Gate Threshold (%)</Heading>
+              <Heading as="h2">Release Gate Threshold (%)</Heading>
               <Text>
                 {isAdmin
                   ? 'Project Admin access verified. Every change must reach this score to be audit ready. Class C changes always need 100.'

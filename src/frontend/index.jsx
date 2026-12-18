@@ -480,13 +480,32 @@ const App = () => {
               </Link>
             ))
           ) : (
-            <Text>None yet. Only Confluence pages on this site labelled “sop” or “approved-sop” count. v3 sign-offs are bound to the linked SOP version.</Text>
+            <Text>None yet. Only Confluence pages on this site labelled “sop” or “approved-sop” count. Sign-offs are automatically bound to the linked SOP version.</Text>
           )}
           {audit.unverifiedMentions?.length > 0 && (
             <Text>Attachments (for reviewers, not counted as sign-off): {audit.unverifiedMentions.join(', ')}</Text>
           )}
         </Stack>
       </Box>
+
+      {/* Sign-off audit trail visible directly in the issue panel */}
+      {audit.signoffs?.length > 0 && (
+        <Box xcss={cardStyle}>
+          <Stack space="space.100">
+            <Heading as="h4">Signed evidence history ({audit.signoffs.length})</Heading>
+            {audit.signoffs.slice(-6).reverse().map((r) => {
+              const fpOk = r.fingerprint === audit.fingerprint;
+              const sopOk = r.v < 3 || r.sopSnapshot === undefined || r.sopSnapshot === audit.sopSnapshot;
+              const stateTag = !fpOk ? 'VOID (edited)' : !sopOk ? 'VOID (SOP updated)' : r.verdict;
+              return (
+                <Text key={r.id || r.timestamp}>
+                  <Strong>{String(r.type || '').replace(/_/g, ' ')}</Strong> — {r.approverName} ({String(r.timestamp || '').slice(0, 10)}) [{stateTag}]: {r.note}
+                </Text>
+              );
+            })}
+          </Stack>
+        </Box>
+      )}
 
       {/* Admin-only emergency break-glass footer (separated from normal actions) */}
       {audit.isAdmin && audit.grade !== 'AUDIT_READY' && !audit.breakGlassActive && (
@@ -529,7 +548,7 @@ const App = () => {
                   </Button>
                 </Inline>
                 {sopLoading ? (
-                  <Spinner size="medium" />
+                  <Spinner size="medium" label="Searching approved Confluence SOPs" />
                 ) : sopResults.length === 0 ? (
                   <Text>No matching Confluence SOP pages found. Only pages labelled “sop” or “approved-sop” are listed.</Text>
                 ) : (

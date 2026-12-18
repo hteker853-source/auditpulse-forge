@@ -316,7 +316,12 @@ export async function recordEvidenceSignoff(rawIssueKey, evidenceType, note, { s
   }
 
   const [chain, linkedPages] = await Promise.all([readSignoffs(issueKey, origin), fetchLinkedPages(client, issueKey, origin)]);
-  if (chain.broken && chain.raw) await quarantine(issueKey, chain.raw);
+  if (chain.broken) {
+    if (!(await checkProjectAdmin(issue.fields.project.key))) {
+      throw new Error('Evidence history of this issue is broken or tampered with. Only a Jira Project Administrator can inspect and restart the chain.');
+    }
+    if (chain.raw) await quarantine(issueKey, chain.raw);
+  }
   const existing = chain.records;
   let downgradeApproved = false;
   if (evidenceType === 'risk_classification') {
@@ -362,11 +367,12 @@ export async function recordEvidenceSignoff(rawIssueKey, evidenceType, note, { s
 
   // A readable trace in the issue history. The comment itself is never counted as evidence.
   const label = { peer_review: 'Peer review', qa_verification: 'QA verification', risk_classification: `Risk classification ${record.safetyClass}` }[evidenceType];
+  const recoveryPrefix = chain.broken ? '[CHAIN RECOVERY by Project Admin] ' : '';
   await client.requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      body: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: `AuditPulse: ${label} ${verdict} signed by ${user.displayName}. ${cleanNote}` }] }] },
+      body: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: `AuditPulse: ${recoveryPrefix}${label} ${verdict} signed by ${user.displayName}. ${cleanNote}` }] }] },
     }),
   });
 

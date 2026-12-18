@@ -5,6 +5,7 @@ import ForgeReconciler, {
   DynamicTable,
   Heading,
   Inline,
+  Link,
   Lozenge,
   ProgressBar,
   SectionMessage,
@@ -77,7 +78,7 @@ const MacroApp = () => {
   const rows = (summary?.issues || []).map((iss) => ({
     key: iss.issueKey,
     cells: [
-      { key: 'key', content: <Text><Strong>{iss.issueKey}</Strong></Text> },
+      { key: 'key', content: <Link href={`/browse/${iss.issueKey}`} openNewTab><Strong>{iss.issueKey}</Strong></Link> },
       { key: 'cls', content: <Text>{iss.safetyClass === 'UNCLASSIFIED' ? 'Unset' : iss.safetyClass}</Text> },
       { key: 'summary', content: <Text>{iss.summary}</Text> },
       { key: 'score', content: <Text><Strong>{iss.score}/100</Strong></Text> },
@@ -115,7 +116,7 @@ const MacroApp = () => {
               value={projectKey}
               onChange={(e) => setProjectKey(e.target.value)}
             />
-            <Button appearance="primary" onClick={() => loadMatrix(projectKey)} isDisabled={loading}>
+            <Button appearance="primary" onClick={() => loadMatrix(projectKey)} isDisabled={loading || !projectKey.trim()}>
               Refresh
             </Button>
           </Inline>
@@ -123,7 +124,7 @@ const MacroApp = () => {
 
         {loading ? (
           <Inline space="space.100" alignBlock="center">
-            <Spinner size="medium" />
+            <Spinner size="medium" label={`Syncing compliance matrix for ${projectKey}`} />
             <Text>Syncing compliance matrix for {projectKey}...</Text>
           </Inline>
         ) : error ? (
@@ -134,7 +135,7 @@ const MacroApp = () => {
           <Stack space="space.150">
             <Inline spread="space-between" alignBlock="center">
               <Text>
-                <Strong>Project {summary.projectKey} Readiness:</Strong> {summary.averageScore}% ({summary.readyCount}/{summary.totalIssues} Audit-Ready)
+                <Strong>Project {summary.projectKey} Readiness:</Strong> {summary.readyCount}/{summary.totalIssues} Audit-Ready (info avg: {summary.averageScore}%)
               </Text>
               <Lozenge appearance={summary.releaseGatePassed ? 'success' : 'removed'} isBold>
                 {summary.releaseGatePassed ? 'RELEASE GATE PASSED' : 'RELEASE GATE BLOCKED'}

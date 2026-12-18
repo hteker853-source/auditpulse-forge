@@ -57,7 +57,7 @@ test('tampering with the stored property: edited, moved or truncated-in-the-midd
   await sign(); await sign('qa_verification', { evidenceRef: 'TR-1' });
   props.records[0].verdict = 'FAIL';
   assert.deepEqual(await client.getIssueSignoffs('MVD-1'), []);
-  props = null; await sign(); await sign('qa_verification', { evidenceRef: 'TR-1' });
+  props = null; globalThis.__kvsMock.clear(); await sign(); await sign('qa_verification', { evidenceRef: 'TR-1' });
   props.records.shift();
   assert.deepEqual(await client.getIssueSignoffs('MVD-1'), []);
 });
@@ -119,7 +119,9 @@ test('a broken history is quarantined before a new sign-off, and the audit flags
   props.records[0].verdict = 'FAIL';                       // tamper
   const audit = await client.auditSingleIssue('MVD-1');
   assert.equal(audit.chainBroken, true);
-  await sign('peer_review');                               // new sign-off on a broken history
+  await assert.rejects(sign('peer_review'), /Only a Jira Project Administrator/);
+  perms.ADMINISTER_PROJECTS = true;
+  await sign('peer_review');                               // admin restarts chain after quarantine
   assert.equal(quarantined.length, 1); assert.equal(quarantined[0].entries[0].raw.length, 2);
   assert.equal(props.records.length, 1);                   // fresh chain
 });
