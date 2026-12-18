@@ -36,15 +36,16 @@ const gradeAppearance = (grade) => {
 
 const MacroApp = () => {
   const [projectKey, setProjectKey] = useState('');
+  const [fixVersion, setFixVersion] = useState('');
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const loadMatrix = useCallback(async (keyToLoad) => {
+  const loadMatrix = useCallback(async (keyToLoad, verToLoad = '') => {
     setLoading(true);
     setError('');
     try {
-      const res = await invoke('getMacroMatrix', { projectKey: keyToLoad });
+      const res = await invoke('getMacroMatrix', { projectKey: keyToLoad, fixVersion: verToLoad });
       if (res?.error) setError(res.error);
       else setSummary(res);
     } catch (e) {
@@ -116,7 +117,13 @@ const MacroApp = () => {
               value={projectKey}
               onChange={(e) => setProjectKey(e.target.value)}
             />
-            <Button appearance="primary" onClick={() => loadMatrix(projectKey)} isDisabled={loading || !projectKey.trim()}>
+            <Textfield
+              name="fixVersion"
+              label="Fix Version (optional)"
+              value={fixVersion}
+              onChange={(e) => setFixVersion(e.target.value)}
+            />
+            <Button appearance="primary" onClick={() => loadMatrix(projectKey, fixVersion)} isDisabled={loading || !projectKey.trim()}>
               Refresh
             </Button>
           </Inline>

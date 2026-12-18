@@ -25,7 +25,7 @@ resolver.define('getIssueAudit', async ({ context, payload }) => {
   const audit = await auditSingleIssue(issueKey);
   const projectKey = issueKey.split('-')[0];
   const isAdmin = await checkProjectAdmin(projectKey).catch(() => false);
-  return { ...audit, isAdmin };
+  return { ...audit, isAdmin, currentUserAccountId: context?.accountId || null };
 });
 
 resolver.define('searchSops', async ({ payload }) => {
@@ -109,9 +109,10 @@ resolver.define('saveProjectConfig', async ({ context, payload }) => {
 
 resolver.define('getMacroMatrix', async ({ payload }) => {
   const projectKey = String(payload?.projectKey || '').trim().toUpperCase(); // validated again inside auditProject
+  const fixVersion = String(payload?.fixVersion || '').trim();
   // Always evaluate live under the viewing user's permissions — never leak another user's cached data
   try {
-    return await auditProject(projectKey);
+    return await auditProject(projectKey, { fixVersion });
   } catch (err) {
     return {
       error: `Unable to load live compliance matrix for project ${projectKey}. Verify you have Browse Projects permission. (${err?.message || 'Access denied'})`,

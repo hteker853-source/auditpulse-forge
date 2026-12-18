@@ -53,16 +53,47 @@ test('rovoEvaluateProject returns gateRule, counts, and blockingIssues with brea
   assert.equal(out.blockingIssues[0].breakGlassActive, false);
 });
 
-test('rovoCreateRemediation validates inputs and enforces CREATE_ISSUES permission', async () => {
+test('rovoCreateRemediation validates inputs and returns structured error when CREATE_ISSUES denied', async () => {
   const bad = await idx.rovoCreateRemediation({ issueKey: 'MVD-1' });
   assert.match(bad.error, /required/);
   on('GET', /\/mypermissions\?/, () => json(200, { permissions: { CREATE_ISSUES: { havePermission: false } } }));
-  await assert.rejects(idx.rovoCreateRemediation({ issueKey: 'MVD-1', controlName: 'QA Verification' }), /permission to create issues/);
+  const denied = await idx.rovoCreateRemediation({ issueKey: 'MVD-1', controlName: 'QA Verification' });
+  assert.equal(denied.ok, false);
+  assert.match(denied.error, /permission to create issues/);
 });
 
-test('rovoGenerateAuditPack validates inputs and enforces ADMINISTER_PROJECTS permission', async () => {
+test('rovoGenerateAuditPack validates inputs and returns structured error when ADMINISTER_PROJECTS denied', async () => {
   const bad = await idx.rovoGenerateAuditPack({});
   assert.match(bad.error, /specify a Jira project key/);
   on('GET', /\/mypermissions\?/, () => json(200, { permissions: { ADMINISTER_PROJECTS: { havePermission: false } } }));
-  await assert.rejects(idx.rovoGenerateAuditPack({ projectKey: 'MVD' }), /Only a Jira Project Administrator/);
+  const denied = await idx.rovoGenerateAuditPack({ projectKey: 'MVD' });
+  assert.equal(denied.ok, false);
+  assert.match(denied.error, /Only a Jira Project Administrator/);
+});
+
+test('rovoEvaluateIssue returns structured error instead of throwing on Jira 403/500', async () => {
+  reset();
+  on('GET', /\/issue\/MVD-1\?fields=/, () => json(403, {}));
+  const out = await idx.rovoEvaluateIssue({ issueKey: 'MVD-1' });
+  assert.equal(out.ok, false);
+  assert.ok(out.error.length > 0);
+});
+
+test('rovoEvaluateProject returns structured error on Jira search failure', async () => {
+  reset();
+  on('POST', /\/search\/jql$/, () => json(403, {}));
+  const out = await idx.rovoEvaluateProject({ projectKey: 'MVD', fixVersion: 'v2.4' });
+  assert.equal(out.ok, false);
+  assert.ok(out.error.length > 0);
+});
+
+test('rovoSuggestSops searches approved Confluence SOPs for an issue without signing', async () => {
+  on('GET', /\/wiki\/rest\/api\/content\/search/, () =>
+    json(200, { results: [{ id: '101', title: 'SOP-04 Watchdog Verification', _links: { webui: '/spaces/QA/pages/101' } }] })
+  );
+  const out = await idx.rovoSuggestSops({ issueKey: 'MVD-1' });
+  assert.equal(out.ok, true);
+  assert.equal(out.issueKey, 'MVD-1');
+  assert.equal(out.candidates.length, 1);
+  assert.match(out.note, /human-only/);
 });

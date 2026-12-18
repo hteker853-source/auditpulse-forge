@@ -149,8 +149,8 @@ Every check, the trust model and the remaining limits (app-held HMAC key vs. per
 
 ## Limits
 
-- The gate threshold is mirrored as an HMAC-sealed Jira issue property (`auditpulse.projectConfig` on the project's earliest issue, avoiding extra admin scopes) with Forge storage as a fast local cache, so Jira, Confluence macros, Rovo and MCP share the threshold across installations.
-- A project scan stops after about 300 changes and then fails the gate rather than passing on partial data (optional `fixVersion` scoping is supported in `auditProject`, `getProjectAudit`, and Rovo/MCP `evaluate-project-readiness` to narrow large projects).
+- The gate threshold is stored as an HMAC-sealed Jira issue property (`auditpulse.projectConfig` on the project's earliest issue, avoiding extra admin scopes) and read from Jira first (with Forge KVS as fallback cache), so Jira, Confluence macros, Rovo and MCP never see a stale threshold across installations.
+- A project scan stops after about 300 changes and then fails the gate rather than passing on partial data; optional `fixVersion` release scoping is exposed directly in the Jira project page, the Confluence macro, and Rovo/MCP (`evaluate-project-readiness`) to narrow large projects cleanly.
 - Tests run the real client, validator, resolver and Rovo/MCP handler code against an in-memory fake of Jira (`tests/helpers`); they do not call a live Jira. The client retries HTTP 429/502/503/504 and network errors up to three times with a bounded backoff (`src/services/retry.js`).
 - The CI workflow is in `docs/ci/github-actions-ci.yml` (the push token cannot create workflow files); copy it to `.github/workflows/` to enable it.
 - AuditPulse supports audit preparation. It does not certify compliance, and clause references are navigation aids that your quality team should map to its own procedures.

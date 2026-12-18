@@ -60,18 +60,22 @@ const ProjectDashboard = () => {
   const [isAdmin, setIsAdmin] = useState(false);
   const [selectedSpace, setSelectedSpace] = useState(null);
   const [statusFilter, setStatusFilter] = useState({ label: 'All statuses', value: 'ALL' });
+  const [fixVersionInput, setFixVersionInput] = useState('');
+  const [activeFixVersion, setActiveFixVersion] = useState('');
   const [thresholdInput, setThresholdInput] = useState('100');
+  const [showLedger, setShowLedger] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [publishedPack, setPublishedPack] = useState(null);
 
-  const loadDashboard = useCallback(async () => {
+  const loadDashboard = useCallback(async (versionOverride) => {
+    const fv = typeof versionOverride === 'string' ? versionOverride : activeFixVersion;
     setLoading(true);
     setError('');
     try {
-      const res = await invoke('getProjectAudit');
+      const res = await invoke('getProjectAudit', fv ? { fixVersion: fv } : {});
       setSummary(res.summary);
       setIsAdmin(Boolean(res.isAdmin));
       setThresholdInput(String(res.summary?.releaseGateThreshold || 100));
@@ -85,7 +89,7 @@ const ProjectDashboard = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [activeFixVersion]);
 
   useEffect(() => {
     loadDashboard();
@@ -169,7 +173,7 @@ const ProjectDashboard = () => {
     return (
       <Box xcss={cardStyle}>
         <Inline space="space.150" alignBlock="center">
-          <Spinner size="large" />
+          <Spinner size="large" label="Scanning changes, signed evidence and linked procedures" />
           <Text>Scanning changes, signed evidence and linked procedures…</Text>
         </Inline>
       </Box>
@@ -271,9 +275,24 @@ const ProjectDashboard = () => {
           <Heading as="h1">AuditPulse — Release Readiness ({summary.projectKey})</Heading>
           <Text>Continuous regulatory evidence traceability for IEC 62304, ISO/IEC 27001:2022, and SOC 2 Type II.</Text>
         </Stack>
-        <Inline space="space.100">
-          <Button appearance="default" onClick={loadDashboard} isDisabled={busy}>
-            Refresh Scan
+        <Inline space="space.100" alignBlock="end">
+          <Textfield
+            name="fixVersion"
+            label="Release / Fix Version (optional)"
+            placeholder="e.g. v2.4"
+            value={fixVersionInput}
+            onChange={(e) => setFixVersionInput(e.target.value)}
+          />
+          <Button
+            appearance="default"
+            onClick={() => {
+              const v = fixVersionInput.trim();
+              setActiveFixVersion(v);
+              loadDashboard(v);
+            }}
+            isDisabled={busy}
+          >
+            {fixVersionInput.trim() ? 'Filter Release' : 'Refresh Scan'}
           </Button>
           <Button appearance={summary.releaseGatePassed ? 'primary' : 'default'} onClick={handlePublishPack} isDisabled={busy || !isAdmin || spaces.length === 0}>
             Publish Confluence Audit Pack
@@ -467,7 +486,7 @@ const ProjectDashboard = () => {
               <Heading as="h2">Release Gate Threshold (%)</Heading>
               <Text>
                 {isAdmin
-                  ? 'Project Admin access verified. Every change must reach this score to be audit ready. Class C changes always need 100.'
+                  ? 'Project Admin access verified. Every change must reach this score to be audit ready. Class C changes always need 100. Note: Jira workflow validators enforce transitions on company-managed projects; team-managed projects still use this dashboard and Rovo/MCP gate checks.'
                   : 'Read-only: Only Jira Project Administrators can change the Release Gate threshold.'}
               </Text>
               <Inline space="space.150" alignBlock="end">
@@ -482,6 +501,42 @@ const ProjectDashboard = () => {
                   Save Threshold
                 </Button>
               </Inline>
+
+              <Heading as="h2">Signed Evidence Ledger (Auditor Snapshot)</Heading>
+              <Text>
+                Inspect or copy the tamper-evident sign-off chain summary (issue keys, SHA-256 fingerprints, SOP snapshots, and HMAC seals) for external audit archives.
+              </Text>
+              <Button appearance="default" onClick={() => setShowLedger((v) => !v)}>
+                {showLedger ? 'Hide Signed Ledger JSON' : 'Show Signed Ledger JSON'}
+              </Button>
+              {showLedger && (
+                <Box xcss={cardStyle}>
+                  <Text>
+                    {JSON.stringify(
+                      {
+                        projectKey: summary.projectKey,
+                        fixVersion: activeFixVersion || null,
+                        releaseGateThreshold: summary.releaseGateThreshold,
+                        releaseGatePassed: summary.releaseGatePassed,
+                        exportedAt: new Date().toISOString(),
+                        issues: (summary.issues || []).map((i) => ({
+                          issueKey: i.issueKey,
+                          safetyClass: i.safetyClass,
+                          score: i.score,
+                          grade: i.grade,
+                          fingerprint: i.fingerprint,
+                          sopSnapshot: i.sopSnapshot,
+                          chainBroken: Boolean(i.chainBroken),
+                          signoffCount: (i.signoffs || []).length,
+                          latestSeal: (i.signoffs || []).slice(-1)[0]?.seal || null,
+                        })),
+                      },
+                      null,
+                      2
+                    )}
+                  </Text>
+                </Box>
+              )}
             </Stack>
           </Box>
         </TabPanel>

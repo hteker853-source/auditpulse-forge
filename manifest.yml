@@ -44,6 +44,7 @@ modules:
       actions:
         - evaluate-issue-compliance
         - evaluate-project-readiness
+        - suggest-approved-sops
         - create-evidence-subtask
         - generate-audit-pack
 
@@ -76,6 +77,23 @@ modules:
           type: string
           required: false
           description: Optional Jira release/fixVersion name to narrow the audit scope.
+
+    - key: suggest-approved-sops
+      name: Suggest Approved Confluence SOPs
+      function: rovoSuggestSops
+      actionVerb: GET
+      description: Searches Confluence for approved SOP pages (labelled sop or approved-sop) relevant to a Jira change or keyword query so a human reviewer can link the governing procedure.
+      inputs:
+        issueKey:
+          title: Jira Issue Key (optional)
+          type: string
+          required: false
+          description: Optional Jira issue key to extract keywords from its summary and list already linked SOPs.
+        query:
+          title: Search Query (optional)
+          type: string
+          required: false
+          description: Optional keyword query for Confluence SOP titles.
 
     - key: create-evidence-subtask
       name: Create Evidence Remediation Sub-task
@@ -117,6 +135,7 @@ modules:
       tools:
         - evaluate-issue-compliance
         - evaluate-project-readiness
+        - suggest-approved-sops
         - create-evidence-subtask
         - generate-audit-pack
 
@@ -129,6 +148,8 @@ modules:
       handler: index.rovoEvaluateIssue
     - key: rovoEvaluateProject
       handler: index.rovoEvaluateProject
+    - key: rovoSuggestSops
+      handler: index.rovoSuggestSops
     - key: rovoCreateRemediation
       handler: index.rovoCreateRemediation
     - key: rovoGenerateAuditPack

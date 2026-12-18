@@ -94,6 +94,7 @@ const App = () => {
   // Break-glass emergency override modal state (Project Admins only)
   const [bgModalOpen, setBgModalOpen] = useState(false);
   const [bgNote, setBgNote] = useState('');
+  const [showAllHistory, setShowAllHistory] = useState(false);
   const [modalError, setModalError] = useState('');
 
   const loadAudit = useCallback(async () => {
@@ -240,7 +241,7 @@ const App = () => {
     return (
       <Box xcss={cardStyle}>
         <Inline space="space.150" alignBlock="center">
-          <Spinner size="medium" />
+          <Spinner size="medium" label="Checking signed evidence and linked procedures" />
           <Text>Checking signed evidence and linked procedures…</Text>
         </Inline>
       </Box>
@@ -281,7 +282,7 @@ const App = () => {
         key: 'status',
         content: (
           <Lozenge appearance={c.passed ? 'success' : 'removed'} isBold>
-            {c.passed ? 'PASS' : c.sodViolation ? 'SoD FAIL' : 'MISSING'}
+            {c.passed ? 'PASS' : c.sodViolation ? 'Self-review blocked' : 'MISSING'}
           </Lozenge>
         ),
       },
@@ -412,12 +413,15 @@ const App = () => {
               }
             };
             const primaryIsSop = nextGap?.remediationType === 'sop';
-            const primaryIsSign = nextGap?.remediationType === 'signoff';
+            const needsIndependentReviewer = nextGap?.id === 'peer_review' || nextGap?.id === 'qa_verification';
+            const isAssignee = Boolean(audit.assigneeAccountId && audit.currentUserAccountId && audit.assigneeAccountId === audit.currentUserAccountId);
+            const primaryIsSign = nextGap?.remediationType === 'signoff' && !(needsIndependentReviewer && isAssignee);
             return (
               <Stack space="space.100">
                 {nextGap ? (
                   <Text>
                     <Strong>Next step:</Strong> {nextGap.name} — {nextGap.evidence}
+                    {needsIndependentReviewer && isAssignee ? ' You are the assignee on this change — ask an independent peer or QA reviewer to sign.' : ''}
                     {nextGap.remediationType === 'edit' ? ' Edit the Jira issue description to add at least 60 characters of rationale.' : ''}
                   </Text>
                 ) : (
@@ -495,8 +499,15 @@ const App = () => {
       {audit.signoffs?.length > 0 && (
         <Box xcss={cardStyle}>
           <Stack space="space.100">
-            <Heading as="h4">Signed evidence history ({audit.signoffs.length})</Heading>
-            {audit.signoffs.slice(-6).reverse().map((r) => {
+            <Inline spread="space-between" alignBlock="center">
+              <Heading as="h4">Signed evidence history ({audit.signoffs.length})</Heading>
+              {audit.signoffs.length > 6 && (
+                <Button appearance="subtle" spacing="compact" onClick={() => setShowAllHistory((v) => !v)}>
+                  {showAllHistory ? 'Show recent 6' : `Show all (${audit.signoffs.length})`}
+                </Button>
+              )}
+            </Inline>
+            {(showAllHistory ? [...audit.signoffs].reverse() : audit.signoffs.slice(-6).reverse()).map((r) => {
               const fpOk = r.fingerprint === audit.fingerprint || (r.fingerprint?.length === 16 && audit.fingerprint?.startsWith(r.fingerprint));
               const sopOk = r.v < 3 || r.sopSnapshot === undefined || r.sopSnapshot === audit.sopSnapshot;
               const stateTag = !fpOk ? 'VOID (edited)' : !sopOk ? 'VOID (SOP updated)' : r.verdict;

@@ -145,12 +145,11 @@ async function findProjectAnchorIssue(client, projectKey) {
 
 /**
  * Shared gate threshold across Jira, Confluence Macro, Rovo and MCP without adding admin scopes:
- * mirrored as an HMAC-sealed Jira issue property on the project's earliest issue (uses existing
- * read/write:jira-work scopes) with Forge KVS as fast local cache.
+ * reads the HMAC-sealed Jira issue property on the project's earliest issue (`ORDER BY key ASC`)
+ * first so Jira, Confluence, Rovo and MCP never see a stale KVS value across installations,
+ * updating Forge KVS as a fallback cache.
  */
 export async function getThreshold(projectKey) {
-  const cfg = await kvs.get(`audit:config:${projectKey}`);
-  if (cfg?.releaseGateThreshold != null) return clampThreshold(cfg.releaseGateThreshold);
   try {
     const client = withRetry(api.asApp());
     const anchor = await findProjectAnchorIssue(client, projectKey);
@@ -162,14 +161,19 @@ export async function getThreshold(projectKey) {
         if (val?.seal && typeof val.seal === 'string' && /^[0-9a-f]{64}$/.test(val.seal)) {
           const expected = sealConfig(projectKey, t);
           if (crypto.timingSafeEqual(Buffer.from(val.seal, 'hex'), Buffer.from(expected, 'hex'))) {
+            await kvs.set(`audit:config:${projectKey}`, { releaseGateThreshold: t }).catch(() => {});
             return t;
           }
         }
+        // Property exists on Jira anchor issue but its HMAC seal is invalid — fail closed to 100.
+        return 100;
       }
     }
   } catch {
-    // Fall back to default 100
+    // Fall back to local KVS cache
   }
+  const cfg = await kvs.get(`audit:config:${projectKey}`);
+  if (cfg?.releaseGateThreshold != null) return clampThreshold(cfg.releaseGateThreshold);
   return 100;
 }
 
