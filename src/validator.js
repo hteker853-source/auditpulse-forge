@@ -8,7 +8,7 @@ import { auditSingleIssue } from './services/atlassianClient';
 export const validateReleaseTransition = async ({ issue }) => {
   try {
     const audit = await auditSingleIssue(issue.key, { useAsApp: true });
-    if (audit.grade === 'AUDIT_READY') return { result: true };
+    if (audit.grade === 'AUDIT_READY' || audit.breakGlassActive) return { result: true };
     const missing = audit.missingControls.map((c) => c.name).join(', ');
     return {
       result: false,

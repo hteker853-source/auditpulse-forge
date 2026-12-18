@@ -220,8 +220,8 @@ const ProjectDashboard = () => {
       {
         key: 'status',
         content: (
-          <Lozenge appearance={gradeAppearance(iss.grade)} isBold>
-            {iss.grade.replace('_', ' ')}
+          <Lozenge appearance={iss.breakGlassActive ? 'moved' : gradeAppearance(iss.grade)} isBold>
+            {iss.breakGlassActive ? 'BREAK-GLASS' : iss.grade.replace('_', ' ')}
           </Lozenge>
         ),
       },
@@ -229,7 +229,7 @@ const ProjectDashboard = () => {
         key: 'sops',
         content: (
           <Text>
-            {iss.linkedSops?.length ? iss.linkedSops.map((s) => s.title.split(':')[0]).join(', ') : 'None'}
+            {iss.linkedSops?.length ? iss.linkedSops.map((s) => `${s.title.split(':')[0]}${s.version != null ? ` v${s.version}` : ''}`).join(', ') : 'None'}
           </Text>
         ),
       },
@@ -300,6 +300,11 @@ const ProjectDashboard = () => {
             )}
         </SectionMessage>
 
+      {summary.breakGlassCount > 0 && (
+        <SectionMessage appearance="warning" title={`${summary.breakGlassCount} emergency break-glass override(s) active`}>
+          <Text>Changes released under break-glass remain incomplete and require post-release review and QA sign-off.</Text>
+        </SectionMessage>
+      )}
       {(summary.issues || []).some((i) => (i.signoffs || []).some((r) => r.demo)) && (
         <SectionMessage appearance="information" title="Sample data on this page">
           <Text>Some sign-offs here come from clearly labelled sample reviewers loaded by the demo scenario. They are not an audit trail.</Text>

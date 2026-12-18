@@ -123,3 +123,13 @@ test('a broken history is quarantined before a new sign-off, and the audit flags
   assert.equal(quarantined.length, 1); assert.equal(quarantined[0].entries[0].raw.length, 2);
   assert.equal(props.records.length, 1);                   // fresh chain
 });
+
+test('break-glass override requires project admin and >=30 char justification, sealed as v3', async () => {
+  await assert.rejects(client.recordBreakGlassOverride('MVD-1', 'short'), /at least 30 characters/);
+  await assert.rejects(client.recordBreakGlassOverride('MVD-1', 'Emergency hotfix for patient safety incident #42; post-release audit planned.'), /Only a Jira Project Administrator/);
+  perms.ADMINISTER_PROJECTS = true;
+  const audit = await client.recordBreakGlassOverride('MVD-1', 'Emergency hotfix for patient safety incident #42; post-release audit planned.');
+  assert.equal(audit.breakGlassActive, true);
+  assert.equal(props.records.at(-1).type, 'break_glass');
+  assert.equal(props.records.at(-1).v, 3);
+});

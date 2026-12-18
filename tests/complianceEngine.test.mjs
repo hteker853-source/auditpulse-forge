@@ -140,3 +140,26 @@ test('records from the sample-data loader count only on issues labelled auditpul
   const demo2 = allSigned(labelled).map((r) => ({ ...r, demo: true }));
   assert.equal(evaluateIssue({ issue: labelled, signoffs: demo2, linkedPages: sop }).grade, 'AUDIT_READY');
 });
+
+test('v3 sign-offs are voided when a linked approved SOP version changes', () => {
+  const i = issue();
+  const sopV1 = [{ id: '1', title: 'SOP-1', url: 'https://x/wiki/pages/1', labels: ['approved-sop'], version: 1 }];
+  const sopV2 = [{ id: '1', title: 'SOP-1', url: 'https://x/wiki/pages/1', labels: ['approved-sop'], version: 2 }];
+  const s = allSigned(i).map((r) => ({ ...r, v: 3, sopSnapshot: '1:v1' }));
+  assert.equal(evaluateIssue({ issue: i, signoffs: s, linkedPages: sopV1 }).grade, 'AUDIT_READY');
+  const afterUpdate = evaluateIssue({ issue: i, signoffs: s, linkedPages: sopV2 });
+  assert.notEqual(afterUpdate.grade, 'AUDIT_READY');
+  assert.match(control(afterUpdate, 'peer_review').evidence, /changed version/);
+});
+
+test('emergency break-glass override flags breakGlassActive without faking control scores, and voids on edit', () => {
+  const i = issue();
+  const bg = { type: 'break_glass', verdict: 'OVERRIDE', approverId: 'admin1', approverName: 'Admin', note: 'SEV-1 hotfix for infusion pump watchdog; post-release review tracked in MED-99.', fingerprint: changeFingerprint(i), timestamp: '2026-12-18T10:00:00Z' };
+  const r = evaluateIssue({ issue: i, signoffs: [bg], linkedPages: [] });
+  assert.equal(r.breakGlassActive, true);
+  assert.notEqual(r.grade, 'AUDIT_READY');
+  assert.ok(r.score < 100);
+  // Editing the issue invalidates the break-glass override
+  const edited = issue({ description: 'Tampered description after break-glass override was recorded for this issue.' });
+  assert.equal(evaluateIssue({ issue: edited, signoffs: [bg], linkedPages: [] }).breakGlassActive, false);
+});

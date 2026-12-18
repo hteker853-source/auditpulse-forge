@@ -6,6 +6,7 @@ import {
   searchConfluenceSops,
   linkSopToIssue,
   recordEvidenceSignoff,
+  recordBreakGlassOverride,
   createRemediationTask,
   listConfluenceSpaces,
   publishConfluenceAuditPack,
@@ -21,7 +22,10 @@ resolver.define('getIssueAudit', async ({ context, payload }) => {
   if (!issueKey) {
     return { error: 'No Jira issue key found in context.' };
   }
-  return auditSingleIssue(issueKey);
+  const audit = await auditSingleIssue(issueKey);
+  const projectKey = issueKey.split('-')[0];
+  const isAdmin = await checkProjectAdmin(projectKey).catch(() => false);
+  return { ...audit, isAdmin };
 });
 
 resolver.define('searchSops', async ({ payload }) => {
@@ -49,6 +53,16 @@ resolver.define('recordSignoff', async ({ context, payload }) => {
     verdict: verdict || 'PASS',
     evidenceRef: evidenceRef || '',
   });
+});
+
+resolver.define('recordBreakGlass', async ({ context, payload }) => {
+  const issueKey = payload?.issueKey || context?.extension?.issue?.key;
+  const { justification } = payload || {};
+  if (!issueKey || !justification) {
+    throw new Error('Missing issueKey or justification');
+  }
+  const audit = await recordBreakGlassOverride(issueKey, justification);
+  return { ...audit, isAdmin: true };
 });
 
 resolver.define('createRemediationTask', async ({ context, payload }) => {

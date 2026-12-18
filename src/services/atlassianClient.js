@@ -9,6 +9,8 @@ import {
   aggregateProjectAudit,
   changeFingerprint,
   resolveSafetyClass,
+  sopSnapshotFor,
+  SOP_LABELS,
   SAFETY_CLASSES,
 } from './complianceEngine';
 
@@ -69,13 +71,14 @@ const keyFor = (kid) => {
 export { sealRecord };
 
 /** Reads and verifies the sign-off chain. `broken` is true when the stored history was tampered with. */
-export async function readSignoffs(issueKey) {
+export async function readSignoffs(issueKey, siteId = '') {
   const res = await withRetry(api.asApp()).requestJira(route`/rest/api/3/issue/${issueKey}/properties/${SIGNOFF_PROP}`);
   if (res.status === 404) return { records: [], broken: false, raw: null };
   if (!res.ok) throw new Error(`Cannot read sign-offs of ${issueKey}: ${res.status}`);
   const list = (await res.json())?.value?.records;
   sealKey(); // fail closed when the key is missing
-  const { ok, records } = verifyChain(issueKey, list, keyFor);
+  const resolvedSite = siteId || (Array.isArray(list) && list.some((r) => r?.v >= 3) ? await siteOrigin(withRetry(api.asApp())) : '');
+  const { ok, records } = verifyChain(issueKey, list, keyFor, resolvedSite);
   if (!ok) {
     console.warn(`[AuditPulse] sign-off chain of ${issueKey} is broken; all its evidence is ignored.`);
     return { records: [], broken: true, raw: list };
@@ -89,8 +92,8 @@ export async function readSignoffs(issueKey) {
   return { records, broken: false, raw: list };
 }
 
-export async function getIssueSignoffs(issueKey) {
-  return (await readSignoffs(issueKey)).records;
+export async function getIssueSignoffs(issueKey, siteId = '') {
+  return (await readSignoffs(issueKey, siteId)).records;
 }
 
 /** Keeps a copy of a tampered history so a later sign-off cannot silently erase the trace. */
@@ -105,8 +108,9 @@ async function quarantine(issueKey, raw) {
   if (!put.ok) throw new Error(`The evidence history of ${issueKey} is broken and could not be quarantined (${put.status}); nothing was signed.`);
 }
 
-export async function saveIssueSignoffs(issueKey, records) {
-  const sealed = sealChain(issueKey, records, sealKey(), currentKid());
+export async function saveIssueSignoffs(issueKey, records, siteId = '') {
+  const resolvedSite = siteId || (records.some((r) => r?.v >= 3) ? await siteOrigin(withRetry(api.asApp())) : '');
+  const sealed = sealChain(issueKey, records, sealKey(), currentKid(), resolvedSite);
   const res = await withRetry(api.asApp()).requestJira(route`/rest/api/3/issue/${issueKey}/properties/${SIGNOFF_PROP}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -176,6 +180,7 @@ async function fetchLinkedPages(client, issueKey, origin) {
       id: page.id,
       title: page.title,
       url: `${origin}/wiki${page._links?.webui || ''}`,
+      version: page.version?.number ?? null,
       labels: ((await labelRes.json()).results || []).map((l) => l.name),
     };
   });
@@ -184,7 +189,7 @@ async function fetchLinkedPages(client, issueKey, origin) {
 
 async function evaluateFetched(client, issue, origin, threshold) {
   const [chain, linkedPages] = await Promise.all([
-    readSignoffs(issue.key),
+    readSignoffs(issue.key, origin),
     fetchLinkedPages(client, issue.key, origin),
   ]);
   const audit = evaluateIssue({ issue, signoffs: chain.records, linkedPages, threshold });
@@ -292,13 +297,13 @@ export async function recordEvidenceSignoff(rawIssueKey, evidenceType, note, { s
   }
 
   const client = getClient(false);
-  const [user, issue] = await Promise.all([fetchCurrentUser(), fetchIssue(client, issueKey)]);
+  const [user, issue, origin] = await Promise.all([fetchCurrentUser(), fetchIssue(client, issueKey), siteOrigin(client)]);
   if (!user.accountId) throw new Error('Your identity could not be verified, so nothing was signed.');
   if (evidenceType !== 'risk_classification' && issue.fields.assignee?.accountId === user.accountId) {
     throw new Error('Segregation of duties: the assignee cannot sign off their own change.');
   }
 
-  const chain = await readSignoffs(issueKey);
+  const [chain, linkedPages] = await Promise.all([readSignoffs(issueKey, origin), fetchLinkedPages(client, issueKey, origin)]);
   if (chain.broken && chain.raw) await quarantine(issueKey, chain.raw);
   const existing = chain.records;
   let downgradeApproved = false;
@@ -312,6 +317,9 @@ export async function recordEvidenceSignoff(rawIssueKey, evidenceType, note, { s
     }
   }
 
+  const approvedSops = linkedPages.filter((p) => (p.labels || []).some((l) => SOP_LABELS.includes(String(l).toLowerCase())));
+  const sopSnapshot = sopSnapshotFor(approvedSops);
+
   const record = {
     id: crypto.randomUUID(),
     type: evidenceType,
@@ -324,16 +332,17 @@ export async function recordEvidenceSignoff(rawIssueKey, evidenceType, note, { s
     note: cleanNote,
     fingerprint: changeFingerprint(issue),
     timestamp: new Date().toISOString(),
-    v: 2,
+    v: 3,
     assigneeAtSign: issue.fields.assignee?.accountId || null,
     reporterAtSign: issue.fields.reporter?.accountId || null,
+    sopSnapshot,
   };
   // Detect lost updates from two signers at once: write, re-read, and retry if our record is not the one at its place.
   let stored = false;
   let base = existing;
   for (let attempt = 0; attempt < 3 && !stored; attempt++) {
-    await saveIssueSignoffs(issueKey, [...base, record]);
-    const after = await getIssueSignoffs(issueKey);
+    await saveIssueSignoffs(issueKey, [...base, record], origin);
+    const after = await getIssueSignoffs(issueKey, origin);
     stored = after.some((r) => r.id === record.id);
     if (!stored) base = after;
   }
@@ -346,6 +355,71 @@ export async function recordEvidenceSignoff(rawIssueKey, evidenceType, note, { s
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify({
       body: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: `AuditPulse: ${label} ${verdict} signed by ${user.displayName}. ${cleanNote}` }] }] },
+    }),
+  });
+
+  return auditSingleIssue(issueKey);
+}
+
+/**
+ * Emergency break-glass override: lets a Jira Project Administrator unblock a single transition
+ * with a mandatory justification (>= 30 chars). Sealed into the same tamper-evident chain (v3)
+ * and posted to issue comments. Does NOT fake control scores; post-release audit remains required.
+ */
+export async function recordBreakGlassOverride(rawIssueKey, justification) {
+  const issueKey = normIssueKey(rawIssueKey);
+  const cleanNote = String(justification || '').trim().slice(0, 1000);
+  if (cleanNote.length < 30) {
+    throw new Error('Break-glass override requires a justification of at least 30 characters (incident ID, risk, and post-release remediation plan).');
+  }
+  const client = getClient(false);
+  const [user, issue, origin] = await Promise.all([fetchCurrentUser(), fetchIssue(client, issueKey), siteOrigin(client)]);
+  if (!user.accountId) throw new Error('Your identity could not be verified, so nothing was recorded.');
+  if (!(await checkProjectAdmin(issue.fields.project.key))) {
+    throw new Error('Only a Jira Project Administrator can authorize an emergency break-glass override.');
+  }
+
+  const [chain, linkedPages] = await Promise.all([readSignoffs(issueKey, origin), fetchLinkedPages(client, issueKey, origin)]);
+  if (chain.broken && chain.raw) await quarantine(issueKey, chain.raw);
+  const approvedSops = linkedPages.filter((p) => (p.labels || []).some((l) => SOP_LABELS.includes(String(l).toLowerCase())));
+
+  const record = {
+    id: crypto.randomUUID(),
+    type: 'break_glass',
+    verdict: 'OVERRIDE',
+    safetyClass: '',
+    downgradeApproved: false,
+    evidenceRef: 'EMERGENCY_BREAK_GLASS',
+    approverId: user.accountId,
+    approverName: user.displayName,
+    note: cleanNote,
+    fingerprint: changeFingerprint(issue),
+    timestamp: new Date().toISOString(),
+    v: 3,
+    assigneeAtSign: issue.fields.assignee?.accountId || null,
+    reporterAtSign: issue.fields.reporter?.accountId || null,
+    sopSnapshot: sopSnapshotFor(approvedSops),
+  };
+
+  let stored = false;
+  let base = chain.records;
+  for (let attempt = 0; attempt < 3 && !stored; attempt++) {
+    await saveIssueSignoffs(issueKey, [...base, record], origin);
+    const after = await getIssueSignoffs(issueKey, origin);
+    stored = after.some((r) => r.id === record.id);
+    if (!stored) base = after;
+  }
+  if (!stored) throw new Error('Another record was written at the same moment; please try again.');
+
+  await client.requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      body: {
+        type: 'doc',
+        version: 1,
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: `AuditPulse [BREAK-GLASS OVERRIDE]: Emergency transition authorized by ${user.displayName}. Post-release remediation required. Justification: ${cleanNote}` }] }],
+      },
     }),
   });
 

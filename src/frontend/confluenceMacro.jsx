@@ -138,7 +138,7 @@ const MacroApp = () => {
                 {summary.releaseGatePassed ? 'RELEASE GATE PASSED' : 'RELEASE GATE BLOCKED'}
               </Lozenge>
             </Inline>
-            <ProgressBar ariaLabel={`Average readiness score ${summary.averageScore} percent, information only`} value={summary.averageScore / 100} appearance={summary.averageScore >= 85 ? 'success' : 'default'} />
+            <ProgressBar ariaLabel={`Average readiness score ${summary.averageScore} percent, information only`} value={summary.averageScore / 100} appearance={summary.releaseGatePassed ? 'success' : 'default'} />
             <DynamicTable head={head} rows={rows} />
           </Stack>
         ) : (

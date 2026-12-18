@@ -63,12 +63,23 @@ export function resolveSafetyClass(signoffs = [], labels = []) {
   return current;
 }
 
+/** Deterministic snapshot of linked approved SOP page IDs and versions, bound into v3 sign-offs. */
+export function sopSnapshotFor(sops = []) {
+  return [...sops]
+    .map((s) => (s.version != null ? `${s.id}:v${s.version}` : String(s.id)))
+    .sort()
+    .join(',');
+}
+
 /** Checks the latest record of a type. A newer FAIL always revokes an older PASS. */
-function reviewState(record, fingerprint) {
+function reviewState(record, fingerprint, currentSopSnapshot = '') {
   if (!record) return { ok: false, reason: 'none' };
   if (record.verdict !== 'PASS') return { ok: false, reason: 'failed' };
   if (!record.approverId) return { ok: false, reason: 'anonymous' };
   if (record.fingerprint !== fingerprint) return { ok: false, reason: 'stale' };
+  if (record.v >= 3 && record.sopSnapshot && record.sopSnapshot !== currentSopSnapshot) {
+    return { ok: false, reason: 'sop_changed' };
+  }
   return { ok: true, reason: 'ok' };
 }
 
@@ -78,6 +89,8 @@ function reviewEvidence(label, record, state) {
       return `${label} FAILED by ${record.approverName} (${day(record.timestamp)}): "${record.note}"`;
     case 'stale':
       return `${label} by ${record.approverName} (${day(record.timestamp)}) is void: the summary or description changed after it was signed.`;
+    case 'sop_changed':
+      return `${label} by ${record.approverName} (${day(record.timestamp)}) is void: a linked approved procedure changed version after it was signed.`;
     case 'anonymous':
       return `${label} record has no identified approver.`;
     case 'ok':
@@ -107,10 +120,11 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
 
   const hasJustification = description.length >= MIN_JUSTIFICATION_CHARS;
 
-  const risk = latest(signoffs, 'risk_classification');
-  const riskState = reviewState(risk, fingerprint);
-
   const sops = linkedPages.filter((p) => (p.labels || []).some((l) => SOP_LABELS.includes(String(l).toLowerCase())));
+  const currentSopSnapshot = sopSnapshotFor(sops);
+
+  const risk = latest(signoffs, 'risk_classification');
+  const riskState = reviewState(risk, fingerprint, currentSopSnapshot);
 
   // Peer review and QA must come from someone other than the assignee (segregation of duties).
   let sodViolation = false;
@@ -127,10 +141,10 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
   };
 
   const peer = latest(signoffs, 'peer_review');
-  const peerResult = independent(peer, reviewState(peer, fingerprint), 'Peer review');
+  const peerResult = independent(peer, reviewState(peer, fingerprint, currentSopSnapshot), 'Peer review');
 
   const qa = latest(signoffs, 'qa_verification');
-  let qaResult = independent(qa, reviewState(qa, fingerprint), 'QA verification');
+  let qaResult = independent(qa, reviewState(qa, fingerprint, currentSopSnapshot), 'QA verification');
   if (qaResult.passed && !String(qa.evidenceRef || '').trim()) {
     qaResult = { passed: false, evidence: 'QA sign-off does not name a test report or run.' };
   }
@@ -172,7 +186,7 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
       weight: 25,
       passed: sops.length > 0,
       evidence: sops.length
-        ? `Linked: ${sops.map((s) => s.title).join(', ')}.`
+        ? `Linked: ${sops.map((s) => (s.version != null ? `${s.title} (v${s.version})` : s.title)).join(', ')}.`
         : linkedPages.length
           ? `${linkedPages.length} linked page(s), none labelled "${SOP_LABELS.join('" or "')}".`
           : 'No approved Confluence procedure linked to this issue.',
@@ -207,6 +221,12 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
   const ready = !sodViolation && !rejected && (isClassC ? score === 100 : score >= threshold);
   const grade = ready ? 'AUDIT_READY' : sodViolation || rejected || score < 60 ? 'BLOCKED' : 'NEEDS_EVIDENCE';
 
+  const bg = latest(signoffs, 'break_glass');
+  const breakGlassActive = Boolean(bg && bg.verdict === 'OVERRIDE' && bg.approverId && bg.fingerprint === fingerprint && !ready);
+  const breakGlass = breakGlassActive
+    ? { approverId: bg.approverId, approverName: bg.approverName, timestamp: bg.timestamp, note: bg.note }
+    : null;
+
   const frameworkScores = {};
   for (const key of Object.keys(FRAMEWORKS)) {
     const own = controls.filter((c) => c.frameworks.includes(key));
@@ -227,11 +247,14 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
     safetyClass: safetyClass || 'UNCLASSIFIED',
     isClassC,
     fingerprint,
+    sopSnapshot: currentSopSnapshot,
     score,
     grade,
+    breakGlassActive,
+    breakGlass,
     controls,
     missingControls: controls.filter((c) => !c.passed),
-    linkedSops: sops.map((s) => ({ id: s.id, title: s.title, url: s.url })),
+    linkedSops: sops.map((s) => ({ id: s.id, title: s.title, url: s.url, version: s.version ?? null })),
     suggestedPages: relatedPages.filter((p) => !linkedPages.some((l) => String(l.id) === String(p.id))),
     unverifiedMentions,
     signoffs,
@@ -244,6 +267,7 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
 export function aggregateProjectAudit(projectKey, audits = [], threshold = 100) {
   const total = audits.length;
   const count = (g) => audits.filter((a) => a.grade === g).length;
+  const breakGlassCount = audits.filter((a) => a.breakGlassActive).length;
   const notReady = audits.filter((a) => a.grade !== 'AUDIT_READY');
   const frameworkAverages = {};
   for (const key of Object.keys(FRAMEWORKS)) {
@@ -258,6 +282,7 @@ export function aggregateProjectAudit(projectKey, audits = [], threshold = 100) 
     readyCount: count('AUDIT_READY'),
     needsEvidenceCount: count('NEEDS_EVIDENCE'),
     blockedCount: count('BLOCKED'),
+    breakGlassCount,
     totalMissingControls: audits.reduce((a, i) => a + i.missingControls.length, 0),
     uniqueSopCount: new Set(audits.flatMap((a) => a.linkedSops.map((s) => String(s.id)))).size,
     releaseGatePassed: total > 0 && notReady.length === 0,

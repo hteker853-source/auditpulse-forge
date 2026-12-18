@@ -22,11 +22,13 @@ AuditPulse never infers approval from prose. Comments, attachment names and sub-
 
 And the rules that stop the usual workarounds:
 
-- **Signatures are bound to the change.** Each one stores a fingerprint of the summary and description. Edit either and the signature is void.
+- **Signatures are bound to the change and SOP version (v3).** Each sign-off stores a SHA-256 fingerprint of the summary and description plus a snapshot of the linked Confluence SOP page versions (`sopSnapshot`). Edit the ticket or publish a new SOP version and earlier sign-offs are automatically voided.
+- **Per-site cryptographic isolation.** v3 records are sealed with a site-derived HKDF-SHA256 key (`siteOrigin`), rejecting chains replayed from another Jira site.
 - **A later FAIL revokes an earlier PASS** and blocks the change.
-- **Segregation of duties.** The assignee cannot sign their own peer review or QA.
+- **Segregation of duties.** The assignee (at signing time and at evaluation time) cannot sign their own peer review or QA.
 - **Four eyes for every class.** Peer review and QA must be signed by different reviewers; Class C also needs every control to pass.
 - **The safety class cannot be quietly lowered.** Only a project administrator can downgrade it, and the downgrade is recorded.
+- **Audited emergency break-glass.** A project administrator can unblock an urgent hotfix transition with a ≥30-character justification sealed into the same v3 chain. Controls are never faked as passed, and post-release audit gaps remain flagged.
 - **No averaging.** The project gate passes only when *every* change is audit ready. A change is audit ready when its own score reaches the gate threshold (default 100; a project admin may lower it to 85 for Class A/B; Class C always needs 100 and two reviewers). The 0-100 number ranks gaps; it never lets a strong change cover for a weak one. If a scan is truncated, the gate fails.
 
 | MVD-7 blocked (Class C, no SOP, failed QA) | MVD-4 needs evidence | MVD-1 audit ready (Class C, two reviewers) |
@@ -53,9 +55,20 @@ One click publishes a Confluence page with the verdict, the traceability matrix,
 
 Sign-offs are written by the app to a Jira issue property and sealed with an HMAC key that only the app holds (a Forge encrypted variable). Anyone with edit rights could rewrite the property over REST, but a record whose seal does not verify is ignored. We tested it: forged sign-offs written to an issue by plain REST changed nothing (score stayed 0, BLOCKED). We use issue properties rather than Forge storage because storage is per installation, so a Rovo or MCP call routed through the Confluence installation would not see what was signed in Jira.
 
-## How it differs from approval apps
+## How it differs from native validators and approval apps
 
-We did not test Marketplace apps side by side, so this is about mechanism, not a ranking. A workflow approval or named approver usually records *that* someone clicked. AuditPulse also ties each sign-off to a fingerprint of the change (edit the description and it is void), refuses self-approval (Class C needs two different people), ignores anything it did not seal, maps controls to IEC 62304 / ISO 27001 / SOC 2, blocks the Jira transition, and answers Rovo and MCP queries without being able to sign.
+We did not run paid side-by-side benchmarks against commercial Marketplace apps, so the table below compares documented architectural mechanisms rather than claiming a product ranking:
+
+| Mechanism | Jira native workflow validators / JSM approvals | Typical Marketplace approval / e-signature apps | AuditPulse |
+|---|---|---|---|
+| Blocks Jira transition live | Yes (field/permission checks) | Varies (some are status-only) | **Yes** (`jira:workflowValidator`, fail-closed) |
+| Voids approval if ticket text changes | No | Often manual re-approval | **Automatic** (SHA-256 summary+description fingerprint) |
+| Voids approval if linked Confluence SOP updates | No | Rarely | **Automatic** (v3 `sopSnapshot` version binding) |
+| Enforces four-eyes + assignee independence | Manual workflow rules | Configurable in some paid tiers | **Built-in** (peer ≠ QA ≠ assignee at sign & eval time) |
+| Tamper-evident chain + per-site HKDF key | No | Varies (often external DB/egress) | **Yes** (HMAC-SHA256 chain, HKDF site key, rollback anchor, zero egress) |
+| Audited emergency break-glass | Manual transition bypass | Varies | **Yes** (Project Admin only, ≥30-char sealed justification, no fake score) |
+| Rovo Agent & MCP (read/remediate, never sign) | No | Rare | **Yes** (`rovo:agent` + `rovo:mcp`, signing strictly human-only) |
+| Runs 100% on Forge with zero external egress | Native | Often external SaaS servers | **Yes** (verified by manifest test) |
 
 ## Rovo and MCP
 
@@ -111,7 +124,7 @@ A free Jira developer site has room for the two or three users needed to see the
 
 ```bash
 npm install
-npm test                      # 57 tests (Node >= 22): engine, seal chain, client, validator, resolvers, retry, manifest
+npm test                      # 63 tests (Node >= 22): engine, seal/HKDF chain, client, break-glass, validator, resolvers, retry, manifest
 forge deploy -e development
 forge install -e development  # once for Jira, once for Confluence
 ```
@@ -132,7 +145,7 @@ Checked on 2026-12-17 against WCAG 2.0/2.1/2.2 A and AA rules with axe-core 4.x,
 
 No external network egress (enforced by a manifest test) · least-privilege scopes (no admin or delete scope) · HMAC-sealed, chained sign-offs with a rollback anchor, a quarantine copy of any tampered history, and four-eyes (peer review and QA by different people, never the assignee) · input validation on every key and text field · 8 high `npm audit` findings, all one transitive `prosemirror-view` advisory inside Forge UI packages, listed rather than hidden · secret scan of the full git history: no findings.
 
-Every check, the trust model and the known gaps (one key per deployment, assignee changes, evidence-pack digest is only a hint) are in [docs/SECURITY.md](docs/SECURITY.md); a draft privacy statement is in [docs/PRIVACY.md](docs/PRIVACY.md).
+Every check, the trust model and the remaining limits (app-held HMAC key vs. personal PKI, evidence-pack digest is only a hint) are in [docs/SECURITY.md](docs/SECURITY.md); a draft privacy statement is in [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Limits
 

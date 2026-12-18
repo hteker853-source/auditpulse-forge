@@ -46,7 +46,9 @@ export const rovoEvaluateProject = async (payload) => {
   const summary = await auditProject(projectKey);
   return {
     projectKey: summary.projectKey,
+    averageScoreInfoOnly: summary.averageScore,
     averageScore: summary.averageScore,
+    gateRule: `Every change must individually reach threshold ${summary.releaseGateThreshold}/100 (Class C always 100/100). Average score never passes the gate.`,
     releaseGatePassed: summary.releaseGatePassed,
     releaseGateReason: summary.releaseGateReason,
     releaseGateThreshold: summary.releaseGateThreshold,
@@ -55,6 +57,7 @@ export const rovoEvaluateProject = async (payload) => {
       auditReady: summary.readyCount,
       needsEvidence: summary.needsEvidenceCount,
       blocked: summary.blockedCount,
+      breakGlassOverrides: summary.breakGlassCount || 0,
     },
     frameworkAverages: summary.frameworkAverages,
     blockingIssues: summary.issues

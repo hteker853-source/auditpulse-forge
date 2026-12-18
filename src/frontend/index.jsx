@@ -91,6 +91,10 @@ const App = () => {
   const [verdictOpt, setVerdictOpt] = useState({ label: 'Pass', value: 'PASS' });
   const [evidenceRef, setEvidenceRef] = useState('');
 
+  // Break-glass emergency override modal state (Project Admins only)
+  const [bgModalOpen, setBgModalOpen] = useState(false);
+  const [bgNote, setBgNote] = useState('');
+
   const loadAudit = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -197,6 +201,28 @@ const App = () => {
       await loadAudit();
     } catch (e) {
       setError(e?.message || 'Failed to create remediation item.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleBreakGlass = async () => {
+    if ((bgNote || '').trim().length < 30) {
+      setError('Break-glass override requires at least 30 characters (incident ID, risk, and post-release remediation plan).');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const updated = await invoke('recordBreakGlass', { justification: bgNote.trim() });
+      setAudit(updated);
+      setBgModalOpen(false);
+      setBgNote('');
+      setNotice('Emergency break-glass override sealed into the audit chain. Transition is now unblocked; post-release remediation remains required.');
+    } catch (e) {
+      setBgModalOpen(false);
+      setError(e?.message || 'Failed to record break-glass override.');
     } finally {
       setBusy(false);
     }
@@ -315,14 +341,21 @@ const App = () => {
           <Text>The stored sign-offs of this change do not verify (edited, reordered or truncated). All of its evidence is ignored until it is signed again; the old history was kept for the administrator.</Text>
         </SectionMessage>
       )}
+      {audit.breakGlassActive && audit.breakGlass && (
+        <SectionMessage appearance="warning" title="Emergency break-glass override active">
+          <Text>
+            Authorized by {audit.breakGlass.approverName} ({String(audit.breakGlass.timestamp || '').slice(0, 10)}). The release gate permits transition, but control gaps remain open for post-release audit: "{audit.breakGlass.note}"
+          </Text>
+        </SectionMessage>
+      )}
       {/* Header Score Card */}
       <Box xcss={cardStyle}>
         <Stack space="space.150">
           <Inline spread="space-between" alignBlock="center">
             <Inline space="space.100" alignBlock="center">
               <Heading as="h3">AuditPulse Readiness</Heading>
-              <Lozenge appearance={gradeAppearance(audit.grade)} isBold>
-                {gradeLabel(audit.grade)}
+              <Lozenge appearance={audit.breakGlassActive ? 'moved' : gradeAppearance(audit.grade)} isBold>
+                {audit.breakGlassActive ? 'BREAK-GLASS OVERRIDE' : gradeLabel(audit.grade)}
               </Lozenge>
               <Tag text={audit.safetyClass} color={audit.isClassC ? 'red' : 'purple'} />
             </Inline>
@@ -352,32 +385,70 @@ const App = () => {
             </Box>
           </Inline>
 
-          <ButtonGroup>
-            <Button appearance="primary" onClick={openSopModal} isDisabled={busy}>
-              Link Confluence SOP
-            </Button>
-            <Button appearance="default" onClick={() => setSignoffModalOpen(true)} isDisabled={busy}>
-              Record Structured Sign-off
-            </Button>
-            <Button appearance="subtle" onClick={loadAudit} isDisabled={busy}>
-              Re-evaluate
-            </Button>
-            {rovoOn && (
-              <Button
-                appearance="default"
-                onClick={() =>
-                  rovo.open({
-                    type: 'forge',
-                    agentKey: 'auditpulse-compliance-agent',
-                    agentName: 'AuditPulse Compliance Auditor',
-                    prompt: `Is ${audit.issueKey} ready to ship? List what is missing and who can close each gap.`,
-                  })
-                }
-              >
-                Ask AuditPulse in Rovo
-              </Button>
-            )}
-          </ButtonGroup>
+          {/* Single clear primary action based on the first missing control */}
+          {(() => {
+            const nextGap = (audit.missingControls || []).find((c) => c.remediationType === 'sop' || c.remediationType === 'signoff') || audit.missingControls?.[0];
+            const openNextGap = () => {
+              if (!nextGap) return;
+              if (nextGap.remediationType === 'sop') { openSopModal(); return; }
+              if (nextGap.remediationType === 'signoff') {
+                const opts = {
+                  risk_classification: { label: 'Risk & Safety Classification (IEC 62304)', value: 'risk_classification' },
+                  peer_review: { label: 'Independent peer review', value: 'peer_review' },
+                  qa_verification: { label: 'QA verification', value: 'qa_verification' },
+                };
+                setSignoffType(opts[nextGap.id] || opts.peer_review);
+                setSignoffModalOpen(true);
+              }
+            };
+            return (
+              <Stack space="space.100">
+                {nextGap && (
+                  <Text><Strong>Next step:</Strong> {nextGap.name} — {nextGap.evidence}</Text>
+                )}
+                <ButtonGroup>
+                  {nextGap && (nextGap.remediationType === 'sop' || nextGap.remediationType === 'signoff') ? (
+                    <Button appearance="primary" onClick={openNextGap} isDisabled={busy}>
+                      {nextGap.remediationType === 'sop' ? 'Link Approved SOP' : `Sign ${nextGap.name}`}
+                    </Button>
+                  ) : (
+                    <Button appearance="primary" onClick={() => setSignoffModalOpen(true)} isDisabled={busy}>
+                      Record Structured Sign-off
+                    </Button>
+                  )}
+                  <Button appearance="default" onClick={openSopModal} isDisabled={busy}>
+                    Link SOP
+                  </Button>
+                  <Button appearance="default" onClick={() => setSignoffModalOpen(true)} isDisabled={busy}>
+                    Sign-off
+                  </Button>
+                  {rovoOn && (
+                    <Button
+                      appearance="default"
+                      onClick={() =>
+                        rovo.open({
+                          type: 'forge',
+                          agentKey: 'auditpulse-compliance-agent',
+                          agentName: 'AuditPulse Compliance Auditor',
+                          prompt: `Is ${audit.issueKey} ready to ship? List what is missing and who can close each gap.`,
+                        })
+                      }
+                    >
+                      Ask Rovo
+                    </Button>
+                  )}
+                  {audit.isAdmin && audit.grade !== 'AUDIT_READY' && !audit.breakGlassActive && (
+                    <Button appearance="warning" onClick={() => setBgModalOpen(true)} isDisabled={busy}>
+                      Emergency Break-Glass
+                    </Button>
+                  )}
+                  <Button appearance="subtle" onClick={loadAudit} isDisabled={busy}>
+                    Refresh
+                  </Button>
+                </ButtonGroup>
+              </Stack>
+            );
+          })()}
         </Stack>
       </Box>
 
@@ -390,10 +461,12 @@ const App = () => {
           <Heading as="h4">Approved procedures linked</Heading>
           {audit.linkedSops?.length > 0 ? (
             audit.linkedSops.map((sop) => (
-              <Link key={sop.id} href={sop.url} openNewTab>{sop.title}</Link>
+              <Link key={sop.id} href={sop.url} openNewTab>
+                {sop.title}{sop.version != null ? ` (v${sop.version})` : ''}
+              </Link>
             ))
           ) : (
-            <Text>None yet. Only Confluence pages on this site labelled “sop” or “approved-sop” count.</Text>
+            <Text>None yet. Only Confluence pages on this site labelled “sop” or “approved-sop” count. v3 sign-offs are bound to the linked SOP version.</Text>
           )}
           {audit.unverifiedMentions?.length > 0 && (
             <Text>Attachments (for reviewers, not counted as sign-off): {audit.unverifiedMentions.join(', ')}</Text>
@@ -511,6 +584,38 @@ const App = () => {
               <Button appearance="subtle" onClick={() => setSignoffModalOpen(false)}>Cancel</Button>
               <Button appearance="primary" onClick={handleRecordSignoff} isDisabled={busy}>
                 Sign
+              </Button>
+            </ModalFooter>
+          </Modal>
+        )}
+      </ModalTransition>
+
+      {/* Emergency Break-Glass Modal (Project Admin only) */}
+      <ModalTransition>
+        {bgModalOpen && (
+          <Modal onClose={() => setBgModalOpen(false)}>
+            <ModalHeader>
+              <ModalTitle>Authorize Emergency Break-Glass Override</ModalTitle>
+            </ModalHeader>
+            <ModalBody>
+              <Stack space="space.150">
+                <SectionMessage appearance="warning" title="Audited emergency bypass">
+                  <Text>
+                    Use only for urgent safety or security hotfixes. This unblocks the release gate for {audit.issueKey} without marking controls as passed. Your identity, timestamp, and justification are sealed into the tamper-evident chain and posted to issue comments. Editing the issue voids the override.
+                  </Text>
+                </SectionMessage>
+                <TextArea
+                  label="Mandatory justification (at least 30 characters: incident ID, risk, post-release remediation plan)"
+                  placeholder="e.g., SEV-1 infusion pump watchdog timeout hotfix (INC-884). Post-release QA and peer review tracked in MVD-42 within 24h."
+                  value={bgNote}
+                  onChange={(e) => setBgNote(e.target.value)}
+                />
+              </Stack>
+            </ModalBody>
+            <ModalFooter>
+              <Button appearance="subtle" onClick={() => setBgModalOpen(false)}>Cancel</Button>
+              <Button appearance="warning" onClick={handleBreakGlass} isDisabled={busy}>
+                Seal Break-Glass Override
               </Button>
             </ModalFooter>
           </Modal>

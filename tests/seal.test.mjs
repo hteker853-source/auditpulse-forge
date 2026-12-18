@@ -88,3 +88,24 @@ test('v2 records seal who was assignee and reporter at signing time', async () =
   const { v: _v, assigneeAtSign: _a, reporterAtSign: _r, ...legacy } = base;
   assert.equal(sealRecord(legacy, key), sealRecord({ ...legacy, assigneeAtSign: 'x' }, key));
 });
+
+test('v3 records seal sopSnapshot and use site-derived HKDF keys (cross-site replay rejected)', async () => {
+  const { deriveSiteKey, sealChain, verifyChain } = await import('../src/services/seal.js');
+  const kA = deriveSiteKey(KEY, 'https://site-a.atlassian.net');
+  const kB = deriveSiteKey(KEY, 'https://site-b.atlassian.net');
+  assert.notEqual(kA, kB);
+  assert.equal(kA, deriveSiteKey(KEY, 'https://site-a.atlassian.net'));
+
+  const v3Rec = { ...rec(), v: 3, assigneeAtSign: 'dev', reporterAtSign: 'rep', sopSnapshot: '101:v2' };
+  const c = sealChain('MVD-1', [v3Rec], KEY, 'k1', 'https://site-a.atlassian.net');
+  assert.equal(verifyChain('MVD-1', c, keyFor, 'https://site-a.atlassian.net').ok, true);
+  // Copied to another site: HKDF key mismatch fails closed
+  assert.equal(verifyChain('MVD-1', c, keyFor, 'https://site-b.atlassian.net').ok, false);
+  // Tampering with sopSnapshot breaks the seal
+  const tampered = JSON.parse(JSON.stringify(c));
+  tampered[0].sopSnapshot = '101:v3';
+  assert.equal(verifyChain('MVD-1', tampered, keyFor, 'https://site-a.atlassian.net').ok, false);
+  // Mixed chain: legacy v2 + new v3 both verify on the same site
+  const mixed = sealChain('MVD-1', [{ ...rec(), id: 'old1', v: 2, assigneeAtSign: 'dev', reporterAtSign: 'rep' }, v3Rec], KEY, 'k1', 'https://site-a.atlassian.net');
+  assert.equal(verifyChain('MVD-1', mixed, keyFor, 'https://site-a.atlassian.net').ok, true);
+});
