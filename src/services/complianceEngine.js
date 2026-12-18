@@ -21,6 +21,7 @@ export const FRAMEWORKS = {
 export const SOP_LABELS = ['sop', 'approved-sop'];
 export const SAFETY_CLASSES = ['CLASS A', 'CLASS B', 'CLASS C'];
 export const MIN_JUSTIFICATION_CHARS = 60;
+export const BREAK_GLASS_TTL_MS = 24 * 60 * 60 * 1000;
 
 export function extractAdfText(node) {
   if (!node) return '';
@@ -77,7 +78,7 @@ function reviewState(record, fingerprint, currentSopSnapshot = '') {
   if (record.verdict !== 'PASS') return { ok: false, reason: 'failed' };
   if (!record.approverId) return { ok: false, reason: 'anonymous' };
   if (record.fingerprint !== fingerprint) return { ok: false, reason: 'stale' };
-  if (record.v >= 3 && record.sopSnapshot && record.sopSnapshot !== currentSopSnapshot) {
+  if (record.v >= 3 && record.sopSnapshot !== undefined && record.sopSnapshot !== currentSopSnapshot) {
     return { ok: false, reason: 'sop_changed' };
   }
   return { ok: true, reason: 'ok' };
@@ -222,9 +223,22 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
   const grade = ready ? 'AUDIT_READY' : sodViolation || rejected || score < 60 ? 'BLOCKED' : 'NEEDS_EVIDENCE';
 
   const bg = latest(signoffs, 'break_glass');
-  const breakGlassActive = Boolean(bg && bg.verdict === 'OVERRIDE' && bg.approverId && bg.fingerprint === fingerprint && !ready);
+  const bgTs = bg?.timestamp ? Date.parse(bg.timestamp) : NaN;
+  const bgAgeMs = Number.isFinite(bgTs) ? Date.now() - bgTs : NaN;
+  const bgExpired = Boolean(bg && Number.isFinite(bgAgeMs) && bgAgeMs > BREAK_GLASS_TTL_MS);
+  const bgNotSelf = Boolean(bg && (!assigneeId || bg.approverId !== assigneeId) && (!bg.assigneeAtSign || bg.approverId !== bg.assigneeAtSign));
+  const bgSopOk = Boolean(bg && (bg.v < 3 || bg.sopSnapshot === undefined || bg.sopSnapshot === currentSopSnapshot));
+  const breakGlassActive = Boolean(
+    bg && bg.verdict === 'OVERRIDE' && bg.approverId && bg.fingerprint === fingerprint && bgNotSelf && bgSopOk && !bgExpired && !ready
+  );
   const breakGlass = breakGlassActive
-    ? { approverId: bg.approverId, approverName: bg.approverName, timestamp: bg.timestamp, note: bg.note }
+    ? {
+        approverId: bg.approverId,
+        approverName: bg.approverName,
+        timestamp: bg.timestamp,
+        expiresAt: Number.isFinite(bgTs) ? new Date(bgTs + BREAK_GLASS_TTL_MS).toISOString() : null,
+        note: bg.note,
+      }
     : null;
 
   const frameworkScores = {};

@@ -59,6 +59,7 @@ const ProjectDashboard = () => {
   const [spaces, setSpaces] = useState([]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [selectedSpace, setSelectedSpace] = useState(null);
+  const [statusFilter, setStatusFilter] = useState({ label: 'All statuses', value: 'ALL' });
   const [thresholdInput, setThresholdInput] = useState('100');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -76,16 +77,15 @@ const ProjectDashboard = () => {
       setThresholdInput(String(res.summary?.releaseGateThreshold || 100));
       const spOpts = (res.spaces || []).map((s) => ({ label: `${s.name} (${s.key})`, value: s.key }));
       setSpaces(spOpts);
-      if (spOpts.length > 0 && !selectedSpace) {
-        const med = spOpts.find((o) => o.value === 'MEDCOMP') || spOpts[0];
-        setSelectedSpace(med);
+      if (spOpts.length > 0) {
+        setSelectedSpace((prev) => prev || spOpts.find((o) => o.value === 'MEDCOMP') || spOpts[0]);
       }
     } catch (e) {
       setError(e?.message || 'Failed to load project audit readiness.');
     } finally {
       setLoading(false);
     }
-  }, [selectedSpace]);
+  }, []);
 
   useEffect(() => {
     loadDashboard();
@@ -202,10 +202,20 @@ const ProjectDashboard = () => {
     ],
   };
 
-  const tableRows = (summary.issues || []).map((iss) => ({
+  const filteredIssues = (summary.issues || []).filter((iss) => {
+    const f = statusFilter?.value || 'ALL';
+    if (f === 'BLOCKED') return iss.grade === 'BLOCKED';
+    if (f === 'NEEDS_EVIDENCE') return iss.grade === 'NEEDS_EVIDENCE';
+    if (f === 'AUDIT_READY') return iss.grade === 'AUDIT_READY';
+    if (f === 'CLASS_C') return iss.isClassC;
+    if (f === 'BREAK_GLASS') return iss.breakGlassActive;
+    return true;
+  });
+
+  const tableRows = filteredIssues.map((iss) => ({
     key: iss.issueKey,
     cells: [
-      { key: 'key', content: <Text><Strong>{iss.issueKey}</Strong></Text> },
+      { key: 'key', content: <Link href={`/browse/${iss.issueKey}`} openNewTab><Strong>{iss.issueKey}</Strong></Link> },
       {
         key: 'cls',
         content: (
@@ -244,7 +254,7 @@ const ProjectDashboard = () => {
               onClick={() => handleCreateFix(iss.issueKey, iss.missingControls[0])}
               isDisabled={busy}
             >
-              Create Fix Sub-task
+              Fix: {iss.missingControls[0].name}
             </Button>
           </Stack>
         ) : (
@@ -265,7 +275,7 @@ const ProjectDashboard = () => {
           <Button appearance="default" onClick={loadDashboard} isDisabled={busy}>
             Refresh Scan
           </Button>
-          <Button appearance="primary" onClick={handlePublishPack} isDisabled={busy}>
+          <Button appearance="primary" onClick={handlePublishPack} isDisabled={busy || !isAdmin || spaces.length === 0}>
             Publish Confluence Audit Pack
           </Button>
         </Inline>
@@ -328,19 +338,19 @@ const ProjectDashboard = () => {
       )}
 
       {/* KPI Row */}
-      <Inline space="space.200">
+      <Inline space="space.200" shouldWrap>
         <Box xcss={kpiStyle}>
           <Stack space="space.050">
-            <Text>Average score (information only)</Text>
-            <Heading as="h2">{summary.averageScore}%</Heading>
+            <Heading as="h3">Average score (info only)</Heading>
+            <Text><Strong>{summary.averageScore}%</Strong></Text>
             <ProgressBar ariaLabel={`Average readiness score ${summary.averageScore} percent, information only`} value={summary.averageScore / 100} appearance={summary.releaseGatePassed ? 'success' : 'default'} />
             <Text>The gate never uses this average.</Text>
           </Stack>
         </Box>
         <Box xcss={kpiStyle}>
           <Stack space="space.050">
-            <Text>Audit-Ready Changes</Text>
-            <Heading as="h2">{summary.readyCount} / {summary.totalIssues}</Heading>
+            <Heading as="h3">Audit-Ready Changes</Heading>
+            <Text><Strong>{summary.readyCount} / {summary.totalIssues}</Strong></Text>
             <Lozenge appearance={summary.readyCount > 0 ? 'success' : 'default'}>
               {summary.readyCount > 0 ? 'Verified' : 'None Ready'}
             </Lozenge>
@@ -348,8 +358,8 @@ const ProjectDashboard = () => {
         </Box>
         <Box xcss={kpiStyle}>
           <Stack space="space.050">
-            <Text>Blocked changes</Text>
-            <Heading as="h2">{summary.blockedCount}</Heading>
+            <Heading as="h3">Blocked Changes</Heading>
+            <Text><Strong>{summary.blockedCount}</Strong></Text>
             <Lozenge appearance={summary.blockedCount > 0 ? 'removed' : 'success'}>
               {summary.blockedCount > 0 ? 'Action Required' : 'Clear'}
             </Lozenge>
@@ -357,8 +367,8 @@ const ProjectDashboard = () => {
         </Box>
         <Box xcss={kpiStyle}>
           <Stack space="space.050">
-            <Text>Approved procedures in use</Text>
-            <Heading as="h2">{summary.uniqueSopCount}</Heading>
+            <Heading as="h3">Approved Procedures</Heading>
+            <Text><Strong>{summary.uniqueSopCount}</Strong></Text>
           </Stack>
         </Box>
       </Inline>
@@ -376,12 +386,31 @@ const ProjectDashboard = () => {
               <SectionMessage appearance="information" title="No Auditable Issues Found">
                 <Stack space="space.100">
                   <Text>Start in three steps: 1. Load the sample scenario (or create a Jira issue). 2. Assign a change to someone, link an approved Confluence procedure. 3. Have a second person record the sign-offs; the assignee cannot sign their own change.</Text>
-                  <Button appearance="primary" onClick={handleLoadDemo} isDisabled={busy || !isAdmin}>Load sample MedVantage scenario</Button>
+                  <Button appearance="primary" onClick={handleLoadDemo} isDisabled={busy || !isAdmin || spaces.length === 0}>Load sample MedVantage scenario</Button>
                   {!isAdmin ? <Text>Only Jira Project Administrators can load the sample scenario.</Text> : null}
+                  {spaces.length === 0 ? <Text>Create at least one Confluence space on this site first so sample SOP procedures can be published.</Text> : null}
                 </Stack>
               </SectionMessage>
             ) : (
               <Stack space="space.150">
+                <Inline spread="space-between" alignBlock="center" shouldWrap>
+                  <Box xcss={xcss({ width: '240px' })}>
+                    <Select
+                      label="Filter changes"
+                      value={statusFilter}
+                      onChange={(val) => setStatusFilter(val)}
+                      options={[
+                        { label: `All (${summary.totalIssues})`, value: 'ALL' },
+                        { label: `Blocked (${summary.blockedCount})`, value: 'BLOCKED' },
+                        { label: `Needs Evidence (${summary.needsEvidenceCount})`, value: 'NEEDS_EVIDENCE' },
+                        { label: `Audit Ready (${summary.readyCount})`, value: 'AUDIT_READY' },
+                        { label: 'Class C only', value: 'CLASS_C' },
+                        { label: `Break-Glass (${summary.breakGlassCount || 0})`, value: 'BREAK_GLASS' },
+                      ]}
+                    />
+                  </Box>
+                  <Text>Showing {filteredIssues.length} of {summary.totalIssues} changes</Text>
+                </Inline>
                 <DynamicTable head={tableHead} rows={tableRows} />
                 <Text>
                   How scores work: five controls carry 15, 20, 25, 20 and 20 points (justification, risk classification, approved procedure, peer review, QA). The project gate has no average: it passes only when every change is Audit Ready. A change is Audit Ready when its score reaches the gate threshold (default 100; a project admin may lower it to 85 for Class A/B; Class C always needs 100), Blocked below 60 or when a record failed or breaks independence, otherwise Needs Evidence.
@@ -402,6 +431,9 @@ const ProjectDashboard = () => {
                 colorAccessor={2}
                 title="Regulatory Standard Readiness (%)"
               />
+              <Text>
+                <Strong>Text summary:</Strong> IEC 62304 {summary.frameworkAverages?.IEC_62304 ?? 0}% · ISO/IEC 27001 {summary.frameworkAverages?.ISO_27001 ?? 0}% · SOC 2 CC8.1 {summary.frameworkAverages?.SOC2_CC8 ?? 0}%.
+              </Text>
             </Stack>
           </Box>
         </TabPanel>

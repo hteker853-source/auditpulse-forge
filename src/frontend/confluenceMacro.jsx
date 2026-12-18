@@ -65,6 +65,7 @@ const MacroApp = () => {
   const head = {
     cells: [
       { key: 'key', content: 'Issue' },
+      { key: 'cls', content: 'Class' },
       { key: 'summary', content: 'Change Summary' },
       { key: 'score', content: 'Score' },
       { key: 'status', content: 'Audit Status' },
@@ -77,19 +78,20 @@ const MacroApp = () => {
     key: iss.issueKey,
     cells: [
       { key: 'key', content: <Text><Strong>{iss.issueKey}</Strong></Text> },
+      { key: 'cls', content: <Text>{iss.safetyClass === 'UNCLASSIFIED' ? 'Unset' : iss.safetyClass}</Text> },
       { key: 'summary', content: <Text>{iss.summary}</Text> },
       { key: 'score', content: <Text><Strong>{iss.score}/100</Strong></Text> },
       {
         key: 'status',
         content: (
-          <Lozenge appearance={gradeAppearance(iss.grade)} isBold>
-            {iss.grade.replace('_', ' ')}
+          <Lozenge appearance={iss.breakGlassActive ? 'moved' : gradeAppearance(iss.grade)} isBold>
+            {iss.breakGlassActive ? 'BREAK-GLASS' : iss.grade.replace('_', ' ')}
           </Lozenge>
         ),
       },
       {
         key: 'sops',
-        content: <Text>{iss.linkedSops?.length ? iss.linkedSops.map((s) => s.title).join(', ') : 'None'}</Text>,
+        content: <Text>{iss.linkedSops?.length ? iss.linkedSops.map((s) => `${s.title}${s.version != null ? ` (v${s.version})` : ''}`).join(', ') : 'None'}</Text>,
       },
       {
         key: 'gaps',
@@ -139,7 +141,13 @@ const MacroApp = () => {
               </Lozenge>
             </Inline>
             <ProgressBar ariaLabel={`Average readiness score ${summary.averageScore} percent, information only`} value={summary.averageScore / 100} appearance={summary.releaseGatePassed ? 'success' : 'default'} />
-            <DynamicTable head={head} rows={rows} />
+            {summary.issues?.length === 0 ? (
+              <SectionMessage appearance="information" title="No auditable issues">
+                <Text>No non-subtask issues were found in project {summary.projectKey}.</Text>
+              </SectionMessage>
+            ) : (
+              <DynamicTable head={head} rows={rows} />
+            )}
           </Stack>
         ) : (
           <Text>Enter a Jira project key and press Refresh.</Text>

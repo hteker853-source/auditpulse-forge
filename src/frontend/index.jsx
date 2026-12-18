@@ -94,6 +94,7 @@ const App = () => {
   // Break-glass emergency override modal state (Project Admins only)
   const [bgModalOpen, setBgModalOpen] = useState(false);
   const [bgNote, setBgNote] = useState('');
+  const [modalError, setModalError] = useState('');
 
   const loadAudit = useCallback(async () => {
     setLoading(true);
@@ -114,25 +115,27 @@ const App = () => {
   }, [loadAudit]);
 
   const openSopModal = async () => {
+    setModalError('');
     setSopModalOpen(true);
     setSopLoading(true);
     try {
       const pages = await invoke('searchSops', { query: sopQuery });
       setSopResults(pages || []);
     } catch (e) {
-      setError(e?.message || 'Failed to search Confluence SOPs.');
+      setModalError(e?.message || 'Failed to search Confluence SOPs.');
     } finally {
       setSopLoading(false);
     }
   };
 
   const handleSearchSops = async () => {
+    setModalError('');
     setSopLoading(true);
     try {
       const pages = await invoke('searchSops', { query: sopQuery });
       setSopResults(pages || []);
     } catch (e) {
-      setError(e?.message || 'Confluence SOP search failed.');
+      setModalError(e?.message || 'Confluence SOP search failed.');
     } finally {
       setSopLoading(false);
     }
@@ -140,23 +143,29 @@ const App = () => {
 
   const handleLinkSop = async (page) => {
     setBusy(true);
+    setModalError('');
     setError('');
     setNotice('');
     try {
       const updated = await invoke('linkSop', { sopUrl: page.url, sopTitle: page.title });
-      setAudit(updated);
+      setAudit((prev) => ({ ...updated, isAdmin: prev?.isAdmin }));
       setSopModalOpen(false);
       setNotice(`Linked "${page.title}" — readiness score updated to ${updated.score}/100.`);
     } catch (e) {
-      setError(e?.message || 'Failed to link SOP.');
+      setModalError(e?.message || 'Failed to link SOP.');
     } finally {
       setBusy(false);
     }
   };
 
   const handleRecordSignoff = async () => {
+    setModalError('');
     if ((signoffNote || '').trim().length < 10) {
-      setError('Enter at least 10 characters of objective evidence or test report reference.');
+      setModalError('Enter at least 10 characters of objective evidence or test report reference.');
+      return;
+    }
+    if (signoffType?.value === 'qa_verification' && verdictOpt?.value === 'PASS' && (evidenceRef || '').trim().length < 3) {
+      setModalError('Name the test report or test run (at least 3 characters) to pass QA verification.');
       return;
     }
     setBusy(true);
@@ -170,15 +179,14 @@ const App = () => {
         verdict: signoffType?.value === 'risk_classification' ? 'PASS' : verdictOpt.value,
         evidenceRef: evidenceRef.trim(),
       });
-      setAudit(updated);
+      setAudit((prev) => ({ ...updated, isAdmin: prev?.isAdmin }));
       setSignoffModalOpen(false);
       setSignoffNote('');
       setEvidenceRef('');
       setVerdictOpt({ label: 'Pass', value: 'PASS' });
       setNotice(`Structured sign-off recorded — readiness score updated to ${updated.score}/100.`);
     } catch (e) {
-      setSignoffModalOpen(false);
-      setError(e?.message || 'Failed to record sign-off.');
+      setModalError(e?.message || 'Failed to record sign-off.');
     } finally {
       setBusy(false);
     }
@@ -207,8 +215,9 @@ const App = () => {
   };
 
   const handleBreakGlass = async () => {
+    setModalError('');
     if ((bgNote || '').trim().length < 30) {
-      setError('Break-glass override requires at least 30 characters (incident ID, risk, and post-release remediation plan).');
+      setModalError('Break-glass override requires at least 30 characters (incident ID, risk, and post-release remediation plan).');
       return;
     }
     setBusy(true);
@@ -216,13 +225,12 @@ const App = () => {
     setNotice('');
     try {
       const updated = await invoke('recordBreakGlass', { justification: bgNote.trim() });
-      setAudit(updated);
+      setAudit((prev) => ({ ...updated, isAdmin: prev?.isAdmin ?? true }));
       setBgModalOpen(false);
       setBgNote('');
-      setNotice('Emergency break-glass override sealed into the audit chain. Transition is now unblocked; post-release remediation remains required.');
+      setNotice('Emergency break-glass override sealed into the audit chain (24h TTL). Transition is now unblocked; post-release remediation remains required.');
     } catch (e) {
-      setBgModalOpen(false);
-      setError(e?.message || 'Failed to record break-glass override.');
+      setModalError(e?.message || 'Failed to record break-glass override.');
     } finally {
       setBusy(false);
     }
@@ -285,13 +293,13 @@ const App = () => {
             {!c.passed && (
               <Inline space="space.100">
                 {c.remediationType === 'sop' && (
-                  <Button appearance="primary" spacing="compact" onClick={openSopModal} isDisabled={busy}>
+                  <Button appearance="default" spacing="compact" onClick={openSopModal} isDisabled={busy}>
                     Link Confluence SOP
                   </Button>
                 )}
                 {c.remediationType === 'signoff' && (
                   <Button
-                    appearance="primary"
+                    appearance="default"
                     spacing="compact"
                     onClick={() => {
                       const opts = {
@@ -299,6 +307,7 @@ const App = () => {
                         peer_review: { label: 'Independent peer review', value: 'peer_review' },
                         qa_verification: { label: 'QA verification', value: 'qa_verification' },
                       };
+                      setModalError('');
                       setSignoffType(opts[c.id] || opts.peer_review);
                       setSignoffModalOpen(true);
                     }}
@@ -373,7 +382,7 @@ const App = () => {
             ariaLabel="Compliance readiness score"
           />
 
-          <Inline space="space.150" alignBlock="center">
+          <Inline space="space.150" alignBlock="center" shouldWrap>
             <Box xcss={metricBoxStyle}>
               <Text><Strong>IEC 62304:</Strong> {audit.frameworkScores?.IEC_62304 ?? 0}%</Text>
             </Box>
@@ -397,31 +406,41 @@ const App = () => {
                   peer_review: { label: 'Independent peer review', value: 'peer_review' },
                   qa_verification: { label: 'QA verification', value: 'qa_verification' },
                 };
+                setModalError('');
                 setSignoffType(opts[nextGap.id] || opts.peer_review);
                 setSignoffModalOpen(true);
               }
             };
+            const primaryIsSop = nextGap?.remediationType === 'sop';
+            const primaryIsSign = nextGap?.remediationType === 'signoff';
             return (
               <Stack space="space.100">
-                {nextGap && (
+                {nextGap ? (
                   <Text><Strong>Next step:</Strong> {nextGap.name} — {nextGap.evidence}</Text>
+                ) : (
+                  <Text><Strong>All controls verified.</Strong> This change is ready to pass the release gate.</Text>
                 )}
                 <ButtonGroup>
-                  {nextGap && (nextGap.remediationType === 'sop' || nextGap.remediationType === 'signoff') ? (
+                  {primaryIsSop && (
                     <Button appearance="primary" onClick={openNextGap} isDisabled={busy}>
-                      {nextGap.remediationType === 'sop' ? 'Link Approved SOP' : `Sign ${nextGap.name}`}
-                    </Button>
-                  ) : (
-                    <Button appearance="primary" onClick={() => setSignoffModalOpen(true)} isDisabled={busy}>
-                      Record Structured Sign-off
+                      Link Approved SOP
                     </Button>
                   )}
-                  <Button appearance="default" onClick={openSopModal} isDisabled={busy}>
-                    Link SOP
-                  </Button>
-                  <Button appearance="default" onClick={() => setSignoffModalOpen(true)} isDisabled={busy}>
-                    Sign-off
-                  </Button>
+                  {primaryIsSign && (
+                    <Button appearance="primary" onClick={openNextGap} isDisabled={busy}>
+                      Sign {nextGap.name}
+                    </Button>
+                  )}
+                  {!primaryIsSop && (
+                    <Button appearance="default" onClick={openSopModal} isDisabled={busy}>
+                      Link SOP
+                    </Button>
+                  )}
+                  {!primaryIsSign && (
+                    <Button appearance="default" onClick={() => { setModalError(''); setSignoffModalOpen(true); }} isDisabled={busy}>
+                      Record Sign-off
+                    </Button>
+                  )}
                   {rovoOn && (
                     <Button
                       appearance="default"
@@ -435,11 +454,6 @@ const App = () => {
                       }
                     >
                       Ask Rovo
-                    </Button>
-                  )}
-                  {audit.isAdmin && audit.grade !== 'AUDIT_READY' && !audit.breakGlassActive && (
-                    <Button appearance="warning" onClick={() => setBgModalOpen(true)} isDisabled={busy}>
-                      Emergency Break-Glass
                     </Button>
                   )}
                   <Button appearance="subtle" onClick={loadAudit} isDisabled={busy}>
@@ -474,6 +488,21 @@ const App = () => {
         </Stack>
       </Box>
 
+      {/* Admin-only emergency break-glass footer (separated from normal actions) */}
+      {audit.isAdmin && audit.grade !== 'AUDIT_READY' && !audit.breakGlassActive && (
+        <Box xcss={cardStyle}>
+          <Inline spread="space-between" alignBlock="center" shouldWrap>
+            <Stack space="space.050">
+              <Text><Strong>Project Admin — Emergency Break-Glass</Strong></Text>
+              <Text>Unblock an urgent hotfix for 24h with a sealed justification. Control gaps remain open for post-release audit.</Text>
+            </Stack>
+            <Button appearance="warning" onClick={() => { setModalError(''); setBgModalOpen(true); }} isDisabled={busy}>
+              Emergency Break-Glass
+            </Button>
+          </Inline>
+        </Box>
+      )}
+
       {/* Link SOP Modal */}
       <ModalTransition>
         {sopModalOpen && (
@@ -483,6 +512,11 @@ const App = () => {
             </ModalHeader>
             <ModalBody>
               <Stack space="space.150">
+                {modalError && (
+                  <SectionMessage appearance="error" title="Could not complete action">
+                    <Text>{modalError}</Text>
+                  </SectionMessage>
+                )}
                 <Inline space="space.100" alignBlock="end">
                   <Textfield
                     name="sopQuery"
@@ -530,7 +564,12 @@ const App = () => {
             </ModalHeader>
             <ModalBody>
               <Stack space="space.150">
-                <Text>You are signing the change as it reads now. Editing its summary or description later voids the signature.</Text>
+                {modalError && (
+                  <SectionMessage appearance="error" title="Check required fields">
+                    <Text>{modalError}</Text>
+                  </SectionMessage>
+                )}
+                <Text>You are signing the change as it reads now. Editing its summary, description, or linked SOP version voids the signature.</Text>
                 <Select
                   label="Evidence Control Type"
                   value={signoffType}
@@ -573,7 +612,7 @@ const App = () => {
                   />
                 )}
                 <TextArea
-                  label="Evidence note (at least 10 characters)"
+                  label={`Evidence note (${(signoffNote || '').trim().length}/10 min characters)`}
                   placeholder="e.g., HIL boundary suite #491 passed 120/120 cases; max latency 138ms."
                   value={signoffNote}
                   onChange={(e) => setSignoffNote(e.target.value)}
@@ -599,13 +638,18 @@ const App = () => {
             </ModalHeader>
             <ModalBody>
               <Stack space="space.150">
-                <SectionMessage appearance="warning" title="Audited emergency bypass">
+                {modalError && (
+                  <SectionMessage appearance="error" title="Check justification">
+                    <Text>{modalError}</Text>
+                  </SectionMessage>
+                )}
+                <SectionMessage appearance="warning" title="Audited emergency bypass (24h TTL)">
                   <Text>
-                    Use only for urgent safety or security hotfixes. This unblocks the release gate for {audit.issueKey} without marking controls as passed. Your identity, timestamp, and justification are sealed into the tamper-evident chain and posted to issue comments. Editing the issue voids the override.
+                    Use only for urgent safety or security hotfixes. This unblocks the release gate for {audit.issueKey} for 24 hours without marking controls as passed. Your identity, timestamp, and justification are sealed into the tamper-evident chain and posted to issue comments. Editing the issue or SOP voids the override.
                   </Text>
                 </SectionMessage>
                 <TextArea
-                  label="Mandatory justification (at least 30 characters: incident ID, risk, post-release remediation plan)"
+                  label={`Mandatory justification (${(bgNote || '').trim().length}/30 min characters: incident ID, risk, post-release plan)`}
                   placeholder="e.g., SEV-1 infusion pump watchdog timeout hotfix (INC-884). Post-release QA and peer review tracked in MVD-42 within 24h."
                   value={bgNote}
                   onChange={(e) => setBgNote(e.target.value)}

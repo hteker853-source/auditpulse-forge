@@ -108,7 +108,7 @@ The engine (`src/services/complianceEngine.js`) is a pure function with no LLM a
 
 ## Install and try it
 
-**Fastest path (about two minutes).** Install into Jira and Confluence, open any empty Jira software project, choose the **AuditPulse Readiness** tab → **Audit Pack & Gate Settings** → **Load sample MedVantage scenario** (needs project admin, and at least one Confluence space to hold the sample procedures; create any space first on a brand-new site). You get eight changes in every state: three Audit Ready, three Needs Evidence, two Blocked. The sample sign-offs belong to clearly labelled *sample* reviewers; nobody is signed in on your behalf.
+**Fastest path (about two minutes).** Install into **Jira** and **Confluence**, open an empty **company-managed** Jira software project (workflow validators are only available on company-managed projects), choose the **AuditPulse Readiness** tab → **Load sample MedVantage scenario** (needs project admin, and at least one Confluence space to hold the sample procedures; create any space first on a brand-new site). You get eight changes in every state: three Audit Ready, three Needs Evidence, two Blocked. The sample sign-offs belong to clearly labelled *sample* reviewers; nobody is signed in on your behalf.
 
 **By hand.**
 
@@ -124,7 +124,7 @@ A free Jira developer site has room for the two or three users needed to see the
 
 ```bash
 npm install
-npm test                      # 63 tests (Node >= 22): engine, seal/HKDF chain, client, break-glass, validator, resolvers, retry, manifest
+npm test                      # 69 tests (Node >= 22): engine, seal/HKDF chain, 404 anchor, EDIT_ISSUES, break-glass TTL, client, Rovo/MCP handlers, validator, resolvers, retry, manifest
 forge deploy -e development
 forge install -e development  # once for Jira, once for Confluence
 ```
@@ -150,14 +150,12 @@ Every check, the trust model and the remaining limits (app-held HMAC key vs. per
 ## Limits
 
 - The gate threshold is stored per installation (Forge storage), so a Confluence installation of the app does not see a threshold set from Jira; sign-offs are not affected because they live in Jira issue properties.
-- A project scan stops after about 300 changes and then fails the gate rather than passing on partial data.
-- Tests run the real client code against an in-memory fake of Jira (tests/helpers); they do not call a live Jira. The workflow validator and the resolvers are tested against the same fake; the Rovo/MCP action handlers have no direct tests (they call the same service functions and were exercised live, see docs/evidence). The client retries HTTP 429/502/503/504 and network errors up to three times with a bounded backoff (src/services/retry.js).
-- The CI workflow is in docs/ci/github-actions-ci.yml (the push token cannot create workflow files); copy it to .github/workflows/ to enable it.
-
+- A project scan stops after about 300 changes and then fails the gate rather than passing on partial data (optional `fixVersion` scoping is supported in `auditProject` to narrow large projects).
+- Tests run the real client, validator, resolver and Rovo/MCP handler code against an in-memory fake of Jira (`tests/helpers`); they do not call a live Jira. The client retries HTTP 429/502/503/504 and network errors up to three times with a bounded backoff (`src/services/retry.js`).
+- The CI workflow is in `docs/ci/github-actions-ci.yml` (the push token cannot create workflow files); copy it to `.github/workflows/` to enable it.
 - AuditPulse supports audit preparation. It does not certify compliance, and clause references are navigation aids that your quality team should map to its own procedures.
 - It does not judge the *content* of a test report; it records who accepted it and when.
-- Project scans cover up to 300 changes; beyond that the gate fails rather than guess.
-- The signature fingerprint covers summary and description, not attachments or linked code.
+- The signature fingerprint covers summary, description, and linked SOP versions (`sopSnapshot`), not attachments or linked code.
 - The default gate threshold is 100 (strict). A project admin may lower it to as little as 85, which lets a Class A/B change be audit ready while only the 15-point Change Justification is missing; Class C always needs 100.
 - No real user or auditor has used the app yet; all numbers and records in the demo are sample data.
 

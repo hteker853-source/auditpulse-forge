@@ -10,7 +10,7 @@ const { on, json, reset, state } = mock;
 let props, perms, assignee;
 const ISSUE = () => ({ key: 'MVD-1', fields: { summary: 'Change X', description: null, status: { name: 'In Progress' }, labels: [], attachment: [], project: { key: 'MVD' }, assignee: assignee ? { accountId: assignee } : null } });
 beforeEach(() => {
-  reset(); globalThis.__kvsMock.clear(); props = null; perms = { ADMINISTER_PROJECTS: false, CREATE_ISSUES: true }; assignee = 'u-dev'; state.user = { accountId: 'u-reviewer', displayName: 'Reviewer' };
+  reset(); globalThis.__kvsMock.clear(); props = null; perms = { ADMINISTER_PROJECTS: false, CREATE_ISSUES: true, EDIT_ISSUES: true }; assignee = 'u-dev'; state.user = { accountId: 'u-reviewer', displayName: 'Reviewer' };
   on('GET', /\/myself$/, () => json(200, state.user));
   on('GET', /\/serverInfo$/, () => json(200, { baseUrl: 'https://x.atlassian.net' }));
   on('GET', /\/issue\/MVD-1\/remotelink/, () => json(200, []));
@@ -128,8 +128,25 @@ test('break-glass override requires project admin and >=30 char justification, s
   await assert.rejects(client.recordBreakGlassOverride('MVD-1', 'short'), /at least 30 characters/);
   await assert.rejects(client.recordBreakGlassOverride('MVD-1', 'Emergency hotfix for patient safety incident #42; post-release audit planned.'), /Only a Jira Project Administrator/);
   perms.ADMINISTER_PROJECTS = true;
+  assignee = 'u-reviewer';
+  await assert.rejects(client.recordBreakGlassOverride('MVD-1', 'Emergency hotfix for patient safety incident #42; post-release audit planned.'), /own assigned issue/);
+  assignee = 'u-dev';
   const audit = await client.recordBreakGlassOverride('MVD-1', 'Emergency hotfix for patient safety incident #42; post-release audit planned.');
   assert.equal(audit.breakGlassActive, true);
   assert.equal(props.records.at(-1).type, 'break_glass');
   assert.equal(props.records.at(-1).v, 3);
+});
+
+test('read-only user without EDIT_ISSUES cannot record a sign-off', async () => {
+  perms.EDIT_ISSUES = false;
+  await assert.rejects(sign(), /Edit Issues permission/);
+  assert.equal(props, null);
+});
+
+test('404 rollback-anchor bypass: deleting the sign-off property via REST triggers broken=true', async () => {
+  await sign();
+  props = null; // simulates HTTP DELETE on auditpulse.signoffs property
+  const audit = await client.auditSingleIssue('MVD-1');
+  assert.equal(audit.chainBroken, true);
+  assert.deepEqual(audit.signoffs, []);
 });

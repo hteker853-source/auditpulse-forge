@@ -60,7 +60,7 @@ test('validator allows transition when a valid break-glass override is sealed fo
     id: 'bg1', type: 'break_glass', verdict: 'OVERRIDE', safetyClass: '', downgradeApproved: false,
     evidenceRef: 'EMERGENCY_BREAK_GLASS', approverId: 'admin-1', approverName: 'Admin',
     note: 'SEV-1 hotfix for clinical alert service; post-release verification in MVD-99.',
-    fingerprint: changeFingerprint(ISSUE), timestamp: '2026-12-18T10:00:00.000Z',
+    fingerprint: changeFingerprint(ISSUE), timestamp: new Date().toISOString(),
     v: 3, assigneeAtSign: null, reporterAtSign: null, sopSnapshot: '',
   };
   const sealed = sealChain('MVD-1', [rec], process.env.AUDITPULSE_SIGNING_KEY, 'k1', 'https://x.atlassian.net');

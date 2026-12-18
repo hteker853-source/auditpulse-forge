@@ -44,7 +44,7 @@ export async function hasProjectPermission(projectKey, permission) {
   return Boolean((await res.json())?.permissions?.[permission]?.havePermission);
 }
 
-const ISSUE_FIELDS = 'summary,description,status,priority,assignee,labels,attachment,project';
+const ISSUE_FIELDS = 'summary,description,status,priority,assignee,reporter,labels,attachment,project';
 
 /**
  * Sign-off records live in a Jira issue property written by the app (asApp) and sealed with an
@@ -70,10 +70,17 @@ const keyFor = (kid) => {
 };
 export { sealRecord };
 
-/** Reads and verifies the sign-off chain. `broken` is true when the stored history was tampered with. */
+/** Reads and verifies the sign-off chain. `broken` is true when the stored history was tampered with or deleted. */
 export async function readSignoffs(issueKey, siteId = '') {
   const res = await withRetry(api.asApp()).requestJira(route`/rest/api/3/issue/${issueKey}/properties/${SIGNOFF_PROP}`);
-  if (res.status === 404) return { records: [], broken: false, raw: null };
+  if (res.status === 404) {
+    const head = await kvs.get(`audit:head:${issueKey}`);
+    if (head) {
+      console.warn(`[AuditPulse] sign-off property of ${issueKey} was deleted while an anchor exists; failing closed.`);
+      return { records: [], broken: true, raw: null };
+    }
+    return { records: [], broken: false, raw: null };
+  }
   if (!res.ok) throw new Error(`Cannot read sign-offs of ${issueKey}: ${res.status}`);
   const list = (await res.json())?.value?.records;
   sealKey(); // fail closed when the key is missing
@@ -215,10 +222,12 @@ export async function auditSingleIssue(rawIssueKey, { useAsApp = false } = {}) {
  * Evaluates every change in a project (cursor pagination). Sub-tasks and AuditPulse remediation
  * items are out of scope. If the scan is truncated the release gate fails closed.
  */
-export async function auditProject(rawProjectKey, { useAsApp = false } = {}) {
+export async function auditProject(rawProjectKey, { useAsApp = false, fixVersion = '' } = {}) {
   const projectKey = normProjectKey(rawProjectKey);
   const client = getClient(useAsApp);
-  const jql = `project = "${projectKey}" AND issuetype not in subTaskIssueTypes() AND (labels is EMPTY OR labels != "auditpulse-remediation") ORDER BY key ASC`;
+  const cleanVer = cleanText(fixVersion, 80).replace(/["\\]/g, '').trim();
+  const verClause = cleanVer ? ` AND fixVersion = "${cleanVer}"` : '';
+  const jql = `project = "${projectKey}"${verClause} AND issuetype not in subTaskIssueTypes() AND (labels is EMPTY OR labels != "auditpulse-remediation") ORDER BY key ASC`;
 
   const issues = [];
   let nextPageToken;
@@ -299,6 +308,9 @@ export async function recordEvidenceSignoff(rawIssueKey, evidenceType, note, { s
   const client = getClient(false);
   const [user, issue, origin] = await Promise.all([fetchCurrentUser(), fetchIssue(client, issueKey), siteOrigin(client)]);
   if (!user.accountId) throw new Error('Your identity could not be verified, so nothing was signed.');
+  if (!(await hasProjectPermission(issue.fields.project.key, 'EDIT_ISSUES'))) {
+    throw new Error(`You need Edit Issues permission in ${issue.fields.project.key} to record a sign-off.`);
+  }
   if (evidenceType !== 'risk_classification' && issue.fields.assignee?.accountId === user.accountId) {
     throw new Error('Segregation of duties: the assignee cannot sign off their own change.');
   }
@@ -377,6 +389,9 @@ export async function recordBreakGlassOverride(rawIssueKey, justification) {
   if (!user.accountId) throw new Error('Your identity could not be verified, so nothing was recorded.');
   if (!(await checkProjectAdmin(issue.fields.project.key))) {
     throw new Error('Only a Jira Project Administrator can authorize an emergency break-glass override.');
+  }
+  if (issue.fields.assignee?.accountId && issue.fields.assignee.accountId === user.accountId) {
+    throw new Error('Segregation of duties: an administrator cannot authorize a break-glass override on their own assigned issue.');
   }
 
   const [chain, linkedPages] = await Promise.all([readSignoffs(issueKey, origin), fetchLinkedPages(client, issueKey, origin)]);
@@ -599,17 +614,29 @@ export async function publishConfluenceAuditPack(rawProjectKey, preferredSpaceKe
       const gaps = iss.missingControls.length
         ? iss.missingControls.map((m) => esc(m.name)).join(', ')
         : 'None (Audit Ready)';
-      const statusLabel =
-        iss.grade === 'AUDIT_READY' ? 'Audit Ready' : iss.grade === 'NEEDS_EVIDENCE' ? 'Needs Evidence' : 'Blocked';
+      const statusLabel = iss.breakGlassActive
+        ? 'Break-Glass Override'
+        : iss.grade === 'AUDIT_READY'
+          ? 'Audit Ready'
+          : iss.grade === 'NEEDS_EVIDENCE'
+            ? 'Needs Evidence'
+            : 'Blocked';
       return `<tr><td><strong>${esc(iss.issueKey)}</strong></td><td>${esc(iss.safetyClass)}</td><td>${esc(iss.summary)}</td><td><strong>${iss.score}/100</strong></td><td>${esc(statusLabel)}</td><td>${sops}</td><td>${gaps}</td></tr>`;
     })
     .join('');
 
   const ledger = summary.issues
-    .flatMap((i) => i.signoffs.map((g) => ({ key: i.issueKey, current: g.fingerprint === i.fingerprint, ...g })))
+    .flatMap((i) =>
+      i.signoffs.map((g) => {
+        const fpOk = g.fingerprint === i.fingerprint;
+        const sopOk = g.v < 3 || g.sopSnapshot === undefined || g.sopSnapshot === i.sopSnapshot;
+        const stateText = !fpOk ? 'Void (change edited)' : !sopOk ? 'Void (SOP version changed)' : g.type === 'break_glass' ? 'Emergency Override (24h TTL)' : 'Current';
+        return { key: i.issueKey, stateText, ...g };
+      })
+    )
     .map(
       (g) =>
-        `<tr><td>${esc(g.key)}</td><td>${esc(g.type.replace(/_/g, ' '))} ${esc(g.safetyClass)}</td><td>${esc(g.verdict)}</td><td>${esc(g.approverName)}</td><td>${esc(g.timestamp)}</td><td>${esc(g.note)} ${esc(g.evidenceRef)}</td><td>${g.current ? 'Current' : 'Void (change edited)'}</td></tr>`
+        `<tr><td>${esc(g.key)}</td><td>${esc(g.type.replace(/_/g, ' '))} ${esc(g.safetyClass)}</td><td>${esc(g.verdict)}</td><td>${esc(g.approverName)}</td><td>${esc(g.timestamp)}</td><td>${esc(g.note)} ${esc(g.evidenceRef)}</td><td>${esc(g.stateText)}</td></tr>`
     )
     .join('');
 
@@ -642,7 +669,7 @@ export async function publishConfluenceAuditPack(rawProjectKey, preferredSpaceKe
     </table>
     <h2>3. Sign-off Ledger</h2>
     <table><tbody><tr><th>Issue</th><th>Sign-off</th><th>Verdict</th><th>Signer</th><th>Time (UTC)</th><th>Note / evidence</th><th>State</th></tr>${ledger}</tbody></table>
-    <p><em>Generated by AuditPulse. The digest covers every score and sign-off record at generation time. This page is a snapshot; the live records stay in the app's storage.</em></p>
+    <p><em>Generated by AuditPulse. The digest covers every score and sign-off record at generation time. This page is a snapshot; the live tamper-evident records stay on each Jira issue as HMAC-sealed properties.</em></p>
   `.trim();
 
   const title = `AuditPulse Evidence Pack — ${projectKey} (${timestamp})`;
