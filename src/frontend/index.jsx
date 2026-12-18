@@ -416,7 +416,10 @@ const App = () => {
             return (
               <Stack space="space.100">
                 {nextGap ? (
-                  <Text><Strong>Next step:</Strong> {nextGap.name} — {nextGap.evidence}</Text>
+                  <Text>
+                    <Strong>Next step:</Strong> {nextGap.name} — {nextGap.evidence}
+                    {nextGap.remediationType === 'edit' ? ' Edit the Jira issue description to add at least 60 characters of rationale.' : ''}
+                  </Text>
                 ) : (
                   <Text><Strong>All controls verified.</Strong> This change is ready to pass the release gate.</Text>
                 )}

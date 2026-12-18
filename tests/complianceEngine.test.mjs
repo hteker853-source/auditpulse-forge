@@ -171,4 +171,6 @@ test('emergency break-glass override enforces 24h TTL, non-self SoD, and voids o
   // Expired (>24h) break-glass override does not pass
   const expired = { ...bg, timestamp: new Date(Date.now() - 25 * 3600 * 1000).toISOString() };
   assert.equal(evaluateIssue({ issue: i, signoffs: [expired], linkedPages: [] }).breakGlassActive, false);
+  // Unassigned issue cannot use break-glass (prevents unassigning own issue to self-bypass)
+  assert.equal(evaluateIssue({ issue: issue({ assignee: null }), signoffs: [bg], linkedPages: [] }).breakGlassActive, false);
 });

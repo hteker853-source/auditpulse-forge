@@ -152,3 +152,18 @@ test('404 rollback-anchor bypass: deleting the sign-off property via REST trigge
   assert.equal(audit.chainBroken, true);
   assert.deepEqual(audit.signoffs, []);
 });
+
+test('shared threshold: mirrors HMAC-sealed threshold to Jira anchor issue property so Confluence/MCP see it even with empty KVS', async () => {
+  let projCfg = null;
+  on('POST', /\/search\/jql$/, () => json(200, { issues: [{ key: 'MVD-1' }] }));
+  on('PUT', /\/issue\/MVD-1\/properties\/auditpulse\.projectConfig$/, (p, o) => { projCfg = JSON.parse(o.body); return json(200, {}); });
+  on('GET', /\/issue\/MVD-1\/properties\/auditpulse\.projectConfig$/, () => (projCfg ? json(200, { value: projCfg }) : json(404, {})));
+  await client.setThreshold('MVD', 92);
+  assert.equal(projCfg.releaseGateThreshold, 92);
+  // Simulate Confluence installation where local KVS is empty: must still read 92 from sealed Jira anchor issue property
+  globalThis.__kvsMock.clear();
+  assert.equal(await client.getThreshold('MVD'), 92);
+  // Tampered anchor property is ignored (falls back to 100)
+  projCfg.releaseGateThreshold = 85;
+  assert.equal(await client.getThreshold('MVD'), 100);
+});

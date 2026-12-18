@@ -33,12 +33,16 @@ export function extractAdfText(node) {
   return out.replace(/\s+/g, ' ').trim();
 }
 
-/** Fingerprint of what a reviewer actually approved: summary + description. */
+/** Fingerprint of what a reviewer actually approved: full 256-bit SHA-256 of summary + description. */
 export function changeFingerprint(issue) {
   const f = issue?.fields || {};
   const text = `${f.summary || ''}\n${extractAdfText(f.description)}`;
-  return createHash('sha256').update(text).digest('hex').slice(0, 16);
+  return createHash('sha256').update(text).digest('hex');
 }
+
+/** Matches both full 64-char SHA-256 fingerprints and legacy 16-char v1/v2 fingerprints. */
+const fpMatches = (recorded, current) =>
+  Boolean(recorded && current) && (recorded === current || (recorded.length === 16 && current.startsWith(recorded)));
 
 const rank = (cls) => SAFETY_CLASSES.indexOf(cls) + 1;
 const latest = (records, type) => records.filter((r) => r.type === type).at(-1) || null;
@@ -77,7 +81,7 @@ function reviewState(record, fingerprint, currentSopSnapshot = '') {
   if (!record) return { ok: false, reason: 'none' };
   if (record.verdict !== 'PASS') return { ok: false, reason: 'failed' };
   if (!record.approverId) return { ok: false, reason: 'anonymous' };
-  if (record.fingerprint !== fingerprint) return { ok: false, reason: 'stale' };
+  if (!fpMatches(record.fingerprint, fingerprint)) return { ok: false, reason: 'stale' };
   if (record.v >= 3 && record.sopSnapshot !== undefined && record.sopSnapshot !== currentSopSnapshot) {
     return { ok: false, reason: 'sop_changed' };
   }
@@ -226,10 +230,10 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
   const bgTs = bg?.timestamp ? Date.parse(bg.timestamp) : NaN;
   const bgAgeMs = Number.isFinite(bgTs) ? Date.now() - bgTs : NaN;
   const bgExpired = Boolean(bg && Number.isFinite(bgAgeMs) && bgAgeMs > BREAK_GLASS_TTL_MS);
-  const bgNotSelf = Boolean(bg && (!assigneeId || bg.approverId !== assigneeId) && (!bg.assigneeAtSign || bg.approverId !== bg.assigneeAtSign));
+  const bgNotSelf = Boolean(bg && assigneeId && bg.approverId !== assigneeId && (!bg.assigneeAtSign || bg.approverId !== bg.assigneeAtSign));
   const bgSopOk = Boolean(bg && (bg.v < 3 || bg.sopSnapshot === undefined || bg.sopSnapshot === currentSopSnapshot));
   const breakGlassActive = Boolean(
-    bg && bg.verdict === 'OVERRIDE' && bg.approverId && bg.fingerprint === fingerprint && bgNotSelf && bgSopOk && !bgExpired && !ready
+    bg && bg.verdict === 'OVERRIDE' && bg.approverId && fpMatches(bg.fingerprint, fingerprint) && bgNotSelf && bgSopOk && !bgExpired && !ready
   );
   const breakGlass = breakGlassActive
     ? {

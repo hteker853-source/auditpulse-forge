@@ -124,7 +124,7 @@ A free Jira developer site has room for the two or three users needed to see the
 
 ```bash
 npm install
-npm test                      # 69 tests (Node >= 22): engine, seal/HKDF chain, 404 anchor, EDIT_ISSUES, break-glass TTL, client, Rovo/MCP handlers, validator, resolvers, retry, manifest
+npm test                      # 70 tests (Node >= 22): engine, seal/HKDF chain, shared threshold, 404 anchor, EDIT_ISSUES, break-glass TTL, client, Rovo/MCP handlers, validator, resolvers, retry, manifest
 forge deploy -e development
 forge install -e development  # once for Jira, once for Confluence
 ```
@@ -149,8 +149,8 @@ Every check, the trust model and the remaining limits (app-held HMAC key vs. per
 
 ## Limits
 
-- The gate threshold is stored per installation (Forge storage), so a Confluence installation of the app does not see a threshold set from Jira; sign-offs are not affected because they live in Jira issue properties.
-- A project scan stops after about 300 changes and then fails the gate rather than passing on partial data (optional `fixVersion` scoping is supported in `auditProject` to narrow large projects).
+- The gate threshold is mirrored as an HMAC-sealed Jira project property (`auditpulse.config`, with Forge storage fallback), so Jira, Confluence macros, Rovo and MCP enforce the same threshold across installations.
+- A project scan stops after about 300 changes and then fails the gate rather than passing on partial data (optional `fixVersion` scoping is supported in `auditProject`, `getProjectAudit`, and Rovo/MCP `evaluate-project-readiness` to narrow large projects).
 - Tests run the real client, validator, resolver and Rovo/MCP handler code against an in-memory fake of Jira (`tests/helpers`); they do not call a live Jira. The client retries HTTP 429/502/503/504 and network errors up to three times with a bounded backoff (`src/services/retry.js`).
 - The CI workflow is in `docs/ci/github-actions-ci.yml` (the push token cannot create workflow files); copy it to `.github/workflows/` to enable it.
 - AuditPulse supports audit preparation. It does not certify compliance, and clause references are navigation aids that your quality team should map to its own procedures.

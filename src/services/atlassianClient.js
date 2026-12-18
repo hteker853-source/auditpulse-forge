@@ -129,14 +129,67 @@ export async function saveIssueSignoffs(issueKey, records, siteId = '') {
   return sealed;
 }
 
-/** The gate threshold stays in Forge storage (per installation): project properties would need a wider scope. */
+const CONFIG_PROP = 'auditpulse.projectConfig';
+const sealConfig = (projectKey, releaseGateThreshold) =>
+  crypto.createHmac('sha256', sealKey()).update(`cfg:${projectKey}:${releaseGateThreshold}`).digest('hex');
+
+async function findProjectAnchorIssue(client, projectKey) {
+  const res = await client.requestJira(route`/rest/api/3/search/jql`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jql: `project = "${projectKey}" ORDER BY key ASC`, maxResults: 1, fields: ['summary'] }),
+  });
+  if (!res.ok) return null;
+  return (await res.json())?.issues?.[0]?.key || null;
+}
+
+/**
+ * Shared gate threshold across Jira, Confluence Macro, Rovo and MCP without adding admin scopes:
+ * mirrored as an HMAC-sealed Jira issue property on the project's earliest issue (uses existing
+ * read/write:jira-work scopes) with Forge KVS as fast local cache.
+ */
 export async function getThreshold(projectKey) {
   const cfg = await kvs.get(`audit:config:${projectKey}`);
-  return clampThreshold(cfg?.releaseGateThreshold);
+  if (cfg?.releaseGateThreshold != null) return clampThreshold(cfg.releaseGateThreshold);
+  try {
+    const client = withRetry(api.asApp());
+    const anchor = await findProjectAnchorIssue(client, projectKey);
+    if (anchor) {
+      const res = await client.requestJira(route`/rest/api/3/issue/${anchor}/properties/${CONFIG_PROP}`);
+      if (res.ok) {
+        const val = (await res.json())?.value;
+        const t = clampThreshold(val?.releaseGateThreshold);
+        if (val?.seal && typeof val.seal === 'string' && /^[0-9a-f]{64}$/.test(val.seal)) {
+          const expected = sealConfig(projectKey, t);
+          if (crypto.timingSafeEqual(Buffer.from(val.seal, 'hex'), Buffer.from(expected, 'hex'))) {
+            return t;
+          }
+        }
+      }
+    }
+  } catch {
+    // Fall back to default 100
+  }
+  return 100;
 }
 
 export async function setThreshold(projectKey, releaseGateThreshold) {
-  await kvs.set(`audit:config:${projectKey}`, { releaseGateThreshold });
+  const t = clampThreshold(releaseGateThreshold);
+  await kvs.set(`audit:config:${projectKey}`, { releaseGateThreshold: t });
+  try {
+    const client = withRetry(api.asApp());
+    const anchor = await findProjectAnchorIssue(client, projectKey);
+    if (anchor) {
+      const body = { projectKey, releaseGateThreshold: t, seal: sealConfig(projectKey, t), updatedAt: new Date().toISOString() };
+      await client.requestJira(route`/rest/api/3/issue/${anchor}/properties/${CONFIG_PROP}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    }
+  } catch (err) {
+    console.warn(`[AuditPulse] Could not mirror threshold to Jira anchor issue: ${err?.message}`);
+  }
 }
 
 async function mapLimit(items, limit, fn) {
@@ -733,11 +786,6 @@ const DEMO_ISSUES = [
   { s: 'Modify insulin bolus dose-rate safety ceiling algorithm', cls: 'CLASS C', sop: null, steps: ['risk', 'qafail'], d: 'Lower the pediatric continuous bolus ceiling from 25 U/hr to 20 U/hr. Pending verification.' },
   { s: 'Update battery thermal cutoff firmware threshold', cls: null, sop: null, steps: [], d: 'Lower cutoff 62C to 58C.' },
 ];
-
-async function demoJson(client, kind, path, opts) {
-  const res = await (kind === 'jira' ? client.requestJira(path, opts) : client.requestConfluence(path, opts));
-  return res;
-}
 
 export async function loadDemoScenario(projectKey) {
   if (!/^[A-Z][A-Z0-9_]+$/.test(projectKey || '')) throw new Error('A valid Jira project key is required.');

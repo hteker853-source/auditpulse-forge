@@ -76,8 +76,9 @@ resolver.define('createRemediationTask', async ({ context, payload }) => {
 
 resolver.define('getProjectAudit', async ({ context, payload }) => {
   const projectKey = payload?.projectKey || context?.extension?.project?.key;
+  const fixVersion = payload?.fixVersion || '';
   const [summary, spaces, isAdmin] = await Promise.all([
-    auditProject(projectKey),
+    auditProject(projectKey, { fixVersion }),
     listConfluenceSpaces(),
     checkProjectAdmin(projectKey),
   ]);
