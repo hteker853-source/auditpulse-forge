@@ -76,9 +76,9 @@ Rovo chat in Jira, agent answering for the sample project (screenshot from the l
 
 Video script and what is real footage vs typeset: [docs/video_script.md](docs/video_script.md). Marketplace-readiness drafts: [docs/PRIVACY.md](docs/PRIVACY.md), [docs/SUPPORT.md](docs/SUPPORT.md).
 
-Verified live on a Forge demo site (Jira + Confluence installed): the `AuditPulse Compliance Auditor` agent answers in Rovo chat by calling the project-readiness action, and an external MCP client completed OAuth against `https://mcp.atlassian.com/forge/<appId>`, listed the four tools and called `evaluate-project-readiness`; it returned the same 3 ready / 3 needs-evidence / 2 blocked as the dashboard. Honest history: our first external runs returned empty tool lists and then all-blocked numbers, because sign-offs lived in per-installation Forge storage and the call was routed through the Confluence installation; moving them to sealed issue properties fixed it. A clean single session now calls all four tools (`docs/evidence/transcript_clean_run.txt`). A site admin must first enable *Connected apps → AuditPulse → Expose tools to MCP-compatible apps* (per installation).
+Verified live on a Forge demo site (Jira + Confluence installed): the `AuditPulse Compliance Auditor` agent answers in Rovo chat by calling the project-readiness action, and an external MCP client completed OAuth against `https://mcp.atlassian.com/forge/<appId>`, listed the five tools and called `evaluate-project-readiness`; it returned the same 3 ready / 3 needs-evidence / 2 blocked as the dashboard. Honest history: our first external runs returned empty tool lists and then all-blocked numbers, because sign-offs lived in per-installation Forge storage and the call was routed through the Confluence installation; moving them to sealed issue properties fixed it. A clean single session now calls all five tools (`docs/evidence/transcript_clean_run.txt`). A site admin must first enable *Connected apps → AuditPulse → Expose tools to MCP-compatible apps* (per installation).
 
-The same four actions are exposed to a Rovo agent (`rovo:agent`) and as an MCP server (`rovo:mcp`): evaluate an issue, evaluate a project, create remediation sub-tasks, publish the evidence pack. **None of them can sign anything.** An assistant can tell you what is missing; only a person can attest to it. See [SKILL.md](SKILL.md).
+The same five actions are exposed to a Rovo agent (`rovo:agent`) and as an MCP server (`rovo:mcp`): evaluate an issue, evaluate a project, create remediation sub-tasks, publish the evidence pack. **None of them can sign anything.** An assistant can tell you what is missing; only a person can attest to it. See [SKILL.md](SKILL.md).
 
 ## Architecture
 
@@ -124,7 +124,7 @@ A free Jira developer site has room for the two or three users needed to see the
 
 ```bash
 npm install
-npm test                      # 70 tests (Node >= 22): engine, seal/HKDF chain, shared threshold, 404 anchor, EDIT_ISSUES, break-glass TTL, client, Rovo/MCP handlers, validator, resolvers, retry, manifest
+npm test                      # 73 tests (Node >= 22): engine, seal/HKDF chain, shared threshold, 404 anchor, EDIT_ISSUES, break-glass TTL, client, Rovo/MCP handlers, validator, resolvers, retry, manifest
 forge deploy -e development
 forge install -e development  # once for Jira, once for Confluence
 ```
