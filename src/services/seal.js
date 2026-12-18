@@ -69,7 +69,9 @@ export const verifyChain = (issueKey, list, keyFor, siteId = '') => {
     const r = list[i];
     const baseKey = keyFor(r?.kid);
     if (!baseKey) return { ok: false, records: [], brokenAt: i + 1 };
-    const effectiveKey = r?.v >= 3 && siteId ? deriveSiteKey(baseKey, siteId) : baseKey;
+    // Fail closed for v3 records if siteId is missing — never fall back to raw master key.
+    if (r?.v >= 3 && !siteId) return { ok: false, records: [], brokenAt: i + 1 };
+    const effectiveKey = r?.v >= 3 ? deriveSiteKey(baseKey, siteId) : baseKey;
     if (!verifyRecord(r, effectiveKey) || r.issueKey !== issueKey || r.seq !== i + 1 || r.prev !== prev) {
       return { ok: false, records: [], brokenAt: i + 1 };
     }

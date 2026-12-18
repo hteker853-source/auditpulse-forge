@@ -115,8 +115,9 @@ export const rovoGenerateAuditPack = async (payload) => {
   const projectKey = payload?.projectKey || payload?.context?.jira?.projectKey;
   if (!projectKey) return { ok: false, error: 'Please specify a Jira project key.' };
   const spaceKey = payload?.spaceKey || '';
+  const fixVersion = payload?.fixVersion || '';
   try {
-    return await publishConfluenceAuditPack(projectKey, spaceKey);
+    return await publishConfluenceAuditPack(projectKey, spaceKey, { fixVersion });
   } catch (err) {
     return { ok: false, error: err?.message || `Unable to publish audit pack for ${projectKey}.` };
   }

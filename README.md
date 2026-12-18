@@ -124,7 +124,7 @@ A free Jira developer site has room for the two or three users needed to see the
 
 ```bash
 npm install
-npm test                      # 73 tests (Node >= 22): engine, seal/HKDF chain, shared threshold, 404 anchor, EDIT_ISSUES, break-glass TTL, client, Rovo/MCP handlers, validator, resolvers, retry, manifest
+npm test                      # 74 tests (Node >= 22): engine, seal/HKDF chain, shared threshold, 404 anchor, EDIT_ISSUES, break-glass TTL, client, Rovo/MCP handlers, validator, resolvers, retry, manifest
 forge deploy -e development
 forge install -e development  # once for Jira, once for Confluence
 ```

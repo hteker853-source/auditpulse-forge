@@ -88,7 +88,8 @@ resolver.define('getProjectAudit', async ({ context, payload }) => {
 resolver.define('publishAuditPack', async ({ context, payload }) => {
   const projectKey = payload?.projectKey || context?.extension?.project?.key;
   const spaceKey = payload?.spaceKey || '';
-  return publishConfluenceAuditPack(projectKey, spaceKey);
+  const fixVersion = payload?.fixVersion || '';
+  return publishConfluenceAuditPack(projectKey, spaceKey, { fixVersion });
 });
 
 resolver.define('loadDemoScenario', async ({ context, payload }) => {

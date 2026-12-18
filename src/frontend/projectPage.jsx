@@ -3,6 +3,7 @@ import ForgeReconciler, {
   BarChart,
   Box,
   Button,
+  CodeBlock,
   DynamicTable,
   Heading,
   Inline,
@@ -152,13 +153,18 @@ const ProjectDashboard = () => {
   };
 
   const handleSaveThreshold = async () => {
+    const parsed = Number(thresholdInput);
+    if (!Number.isFinite(parsed) || parsed < 85 || parsed > 100) {
+      setError('Release gate threshold must be a number between 85 and 100.');
+      return;
+    }
     setBusy(true);
     setError('');
     setNotice('');
     try {
       const updated = await invoke('saveProjectConfig', {
         projectKey: summary?.projectKey,
-        releaseGateThreshold: Number(thresholdInput) || 100,
+        releaseGateThreshold: Math.round(parsed),
       });
       setSummary(updated);
       setNotice(`Release gate threshold updated to ${updated.releaseGateThreshold}%.`);
@@ -184,6 +190,7 @@ const ProjectDashboard = () => {
     return (
       <SectionMessage appearance="error" title="Unable to Load AuditPulse Dashboard">
         <Text>{error}</Text>
+        <Button appearance="default" onClick={() => loadDashboard()}>Retry</Button>
       </SectionMessage>
     );
   }
@@ -442,7 +449,7 @@ const ProjectDashboard = () => {
         <TabPanel>
           <Box paddingBlockStart="space.200" xcss={cardStyle}>
             <Stack space="space.200">
-              <Heading as="h3">Compliance Coverage by Regulatory Standard</Heading>
+              <Heading as="h2">Compliance Coverage by Regulatory Standard</Heading>
               <BarChart
                 data={chartData}
                 xAccessor={0}
@@ -510,32 +517,31 @@ const ProjectDashboard = () => {
                 {showLedger ? 'Hide Signed Ledger JSON' : 'Show Signed Ledger JSON'}
               </Button>
               {showLedger && (
-                <Box xcss={cardStyle}>
-                  <Text>
-                    {JSON.stringify(
-                      {
-                        projectKey: summary.projectKey,
-                        fixVersion: activeFixVersion || null,
-                        releaseGateThreshold: summary.releaseGateThreshold,
-                        releaseGatePassed: summary.releaseGatePassed,
-                        exportedAt: new Date().toISOString(),
-                        issues: (summary.issues || []).map((i) => ({
-                          issueKey: i.issueKey,
-                          safetyClass: i.safetyClass,
-                          score: i.score,
-                          grade: i.grade,
-                          fingerprint: i.fingerprint,
-                          sopSnapshot: i.sopSnapshot,
-                          chainBroken: Boolean(i.chainBroken),
-                          signoffCount: (i.signoffs || []).length,
-                          latestSeal: (i.signoffs || []).slice(-1)[0]?.seal || null,
-                        })),
-                      },
-                      null,
-                      2
-                    )}
-                  </Text>
-                </Box>
+                <CodeBlock
+                  language="json"
+                  text={JSON.stringify(
+                    {
+                      projectKey: summary.projectKey,
+                      fixVersion: activeFixVersion || null,
+                      releaseGateThreshold: summary.releaseGateThreshold,
+                      releaseGatePassed: summary.releaseGatePassed,
+                      exportedAt: new Date().toISOString(),
+                      issues: (summary.issues || []).map((i) => ({
+                        issueKey: i.issueKey,
+                        safetyClass: i.safetyClass,
+                        score: i.score,
+                        grade: i.grade,
+                        fingerprint: i.fingerprint,
+                        sopSnapshot: i.sopSnapshot,
+                        chainBroken: Boolean(i.chainBroken),
+                        signoffCount: (i.signoffs || []).length,
+                        latestSeal: (i.signoffs || []).slice(-1)[0]?.seal || null,
+                      })),
+                    },
+                    null,
+                    2
+                  )}
+                />
               )}
             </Stack>
           </Box>

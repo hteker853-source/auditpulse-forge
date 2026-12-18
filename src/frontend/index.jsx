@@ -252,6 +252,7 @@ const App = () => {
     return (
       <SectionMessage appearance="error" title="AuditPulse Evaluation Error">
         <Text>{error}</Text>
+        <Button appearance="default" onClick={loadAudit}>Retry</Button>
       </SectionMessage>
     );
   }
@@ -511,10 +512,14 @@ const App = () => {
               const fpOk = r.fingerprint === audit.fingerprint || (r.fingerprint?.length === 16 && audit.fingerprint?.startsWith(r.fingerprint));
               const sopOk = r.v < 3 || r.sopSnapshot === undefined || r.sopSnapshot === audit.sopSnapshot;
               const stateTag = !fpOk ? 'VOID (edited)' : !sopOk ? 'VOID (SOP updated)' : r.verdict;
+              const stateApp = !fpOk || !sopOk ? 'moved' : r.verdict === 'PASS' ? 'success' : 'removed';
               return (
-                <Text key={r.id || r.timestamp}>
-                  <Strong>{String(r.type || '').replace(/_/g, ' ')}</Strong> — {r.approverName} ({String(r.timestamp || '').slice(0, 10)}) [{stateTag}]: {r.note}
-                </Text>
+                <Inline key={r.id || r.timestamp} space="space.100" alignBlock="center" shouldWrap>
+                  <Lozenge appearance={stateApp}>{stateTag}</Lozenge>
+                  <Text>
+                    <Strong>{String(r.type || '').replace(/_/g, ' ')}</Strong> — {r.approverName} ({String(r.timestamp || '').slice(0, 10)}): {r.note}
+                  </Text>
+                </Inline>
               );
             })}
           </Stack>

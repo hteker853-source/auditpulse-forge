@@ -328,15 +328,26 @@ export async function searchConfluenceSops(queryText = '', { useAsApp = false } 
   return (data.results || []).map((p) => ({ id: p.id, title: p.title, url: `${base}${p._links?.webui || ''}` }));
 }
 
-/** Links a Confluence page to a Jira issue. Whether it counts is decided by its label. */
+/** Links a Confluence page to a Jira issue. Only same-site HTTPS URLs are accepted; whether it counts is decided by its label. */
 export async function linkSopToIssue(rawIssueKey, sopUrl, sopTitle, { useAsApp = false } = {}) {
   const issueKey = normIssueKey(rawIssueKey);
   sopTitle = cleanText(sopTitle, 200) || 'Confluence SOP';
   const client = getClient(useAsApp);
+  const origin = await siteOrigin(client);
+  let parsed;
+  try {
+    parsed = new URL(String(sopUrl || '').trim());
+  } catch {
+    throw new Error('SOP link must be a valid HTTPS URL on this Atlassian site.');
+  }
+  if (parsed.protocol !== 'https:' || (origin && parsed.origin !== origin)) {
+    throw new Error('Only HTTPS Confluence pages on this Atlassian site can be linked as SOPs.');
+  }
+  const cleanUrl = parsed.toString();
   const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ globalId: `auditpulse=${sopUrl}`, object: { url: sopUrl, title: sopTitle } }),
+    body: JSON.stringify({ globalId: `auditpulse=${cleanUrl}`, object: { url: cleanUrl, title: sopTitle } }),
   });
   if (!res.ok) throw new Error(`Failed to link procedure: ${res.status}`);
   return auditSingleIssue(issueKey, { useAsApp });
@@ -639,14 +650,14 @@ export async function listConfluenceSpaces({ useAsApp = false } = {}) {
 /**
  * Publishes a timestamped, versioned Confluence Audit Evidence Pack with SHA-256 snapshot digest.
  */
-export async function publishConfluenceAuditPack(rawProjectKey, preferredSpaceKey = '', { useAsApp = false } = {}) {
+export async function publishConfluenceAuditPack(rawProjectKey, preferredSpaceKey = '', { useAsApp = false, fixVersion = '' } = {}) {
   const projectKey = normProjectKey(rawProjectKey);
   preferredSpaceKey = cleanText(preferredSpaceKey, 40);
   if (!useAsApp && !(await checkProjectAdmin(projectKey))) {
     throw new Error('Only a Jira Project Administrator can publish the audit evidence pack.');
   }
   const client = getClient(useAsApp);
-  const summary = await auditProject(projectKey, { useAsApp });
+  const summary = await auditProject(projectKey, { useAsApp, fixVersion });
   const spaces = await listConfluenceSpaces({ useAsApp });
 
   const targetSpace =

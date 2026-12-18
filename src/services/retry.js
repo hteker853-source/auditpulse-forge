@@ -28,9 +28,23 @@ async function attemptWithRetry(fn, sleepFn) {
   return last;
 }
 
+const isIdempotentRequest = (path, opts) => {
+  const method = String(opts?.method || 'GET').toUpperCase();
+  if (method === 'GET' || method === 'PUT' || method === 'HEAD' || method === 'OPTIONS') return true;
+  // Jira JQL search uses POST solely to avoid URL length limits and is strictly read-only.
+  const urlStr = typeof path === 'string' ? path : String(path?.value_ || path?.value || '');
+  return method === 'POST' && /\/search\/jql\b/.test(urlStr);
+};
+
 export function withRetry(client, sleepFn = sleep) {
   return {
-    requestJira: (path, opts) => attemptWithRetry(() => client.requestJira(path, opts), sleepFn),
-    requestConfluence: (path, opts) => attemptWithRetry(() => client.requestConfluence(path, opts), sleepFn),
+    requestJira: (path, opts) =>
+      isIdempotentRequest(path, opts)
+        ? attemptWithRetry(() => client.requestJira(path, opts), sleepFn)
+        : client.requestJira(path, opts),
+    requestConfluence: (path, opts) =>
+      isIdempotentRequest(path, opts)
+        ? attemptWithRetry(() => client.requestConfluence(path, opts), sleepFn)
+        : client.requestConfluence(path, opts),
   };
 }

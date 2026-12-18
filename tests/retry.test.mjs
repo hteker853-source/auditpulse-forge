@@ -29,6 +29,26 @@ test('client errors (400, 403, 404) are never retried', async () => {
     assert.equal((await withRetry({ requestJira: s.fn }, noSleep).requestJira('/x')).status, code); assert.equal(s.calls.length, 1);
   }
 });
+test('non-idempotent POST requests are never retried on 503 (prevents duplicate comments/issues/pages)', async () => {
+  let calls = 0;
+  const client = withRetry({
+    requestJira: async () => { calls++; return { status: 503 }; },
+    requestConfluence: async () => { calls++; return { status: 503 }; },
+  }, async () => {});
+  const res = await client.requestJira('/rest/api/3/issue/MVD-1/comment', { method: 'POST' });
+  assert.equal(res.status, 503);
+  assert.equal(calls, 1);
+  // Read-only JQL search POST is still retried
+  let jqlCalls = 0;
+  const c2 = withRetry({
+    requestJira: async () => { jqlCalls++; return jqlCalls < 2 ? { status: 503 } : { status: 200 }; },
+    requestConfluence: async () => ({ status: 200 }),
+  }, async () => {});
+  const res2 = await c2.requestJira('/rest/api/3/search/jql', { method: 'POST' });
+  assert.equal(res2.status, 200);
+  assert.equal(jqlCalls, 2);
+});
+
 test('Retry-After is honoured but capped at 2 s; default backoff doubles', () => {
   assert.equal(waitFor(res(429, '1'), 0), 1000);
   assert.equal(waitFor(res(429, '120'), 0), 2000);
