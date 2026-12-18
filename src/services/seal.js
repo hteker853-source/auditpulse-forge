@@ -6,11 +6,13 @@ import crypto from 'node:crypto';
  * chain the records (no deletion from the middle, no reordering), `kid` names the signing key.
  */
 export const SEAL_FIELDS = ['id', 'type', 'verdict', 'safetyClass', 'downgradeApproved', 'evidenceRef', 'approverId', 'approverName', 'note', 'fingerprint', 'timestamp', 'demo', 'issueKey', 'seq', 'prev', 'kid'];
+/** Records written from this version on carry v:2, which also seals who was assignee/reporter at signing time. */
+export const SEAL_FIELDS_V2 = [...SEAL_FIELDS, 'v', 'assigneeAtSign', 'reporterAtSign'];
 export const MAX_RECORDS = 200;
 
 export const sealRecord = (record, key) => {
   if (!key || key.length < 24) throw new Error('AuditPulse signing key is not configured; nothing can be signed or trusted.');
-  return crypto.createHmac('sha256', key).update(JSON.stringify(SEAL_FIELDS.map((f) => record[f] ?? null))).digest('hex');
+  return crypto.createHmac('sha256', key).update(JSON.stringify((record.v === 2 ? SEAL_FIELDS_V2 : SEAL_FIELDS).map((f) => record[f] ?? null))).digest('hex');
 };
 
 /** True only if the record carries a seal that matches its content under this key. */

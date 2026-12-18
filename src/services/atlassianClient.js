@@ -324,6 +324,9 @@ export async function recordEvidenceSignoff(rawIssueKey, evidenceType, note, { s
     note: cleanNote,
     fingerprint: changeFingerprint(issue),
     timestamp: new Date().toISOString(),
+    v: 2,
+    assigneeAtSign: issue.fields.assignee?.accountId || null,
+    reporterAtSign: issue.fields.reporter?.accountId || null,
   };
   // Detect lost updates from two signers at once: write, re-read, and retry if our record is not the one at its place.
   let stored = false;

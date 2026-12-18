@@ -119,7 +119,7 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
     if (!assigneeId) {
       return { passed: false, evidence: `${label} signed, but the issue has no assignee so independence cannot be shown.` };
     }
-    if (record.approverId === assigneeId) {
+    if (record.approverId === assigneeId || (record.assigneeAtSign && record.approverId === record.assigneeAtSign)) {
       sodViolation = true;
       return { passed: false, sod: true, evidence: `Segregation of duties: ${record.approverName} is the assignee and cannot approve their own change.` };
     }

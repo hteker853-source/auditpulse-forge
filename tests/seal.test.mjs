@@ -76,3 +76,15 @@ test('re-sealing an existing chain after appending keeps it valid; the size limi
   assert.equal(verifyChain('MVD-1', grown, keyFor).records.length, 4);
   assert.throws(() => sealChain('MVD-1', Array.from({ length: MAX_RECORDS + 1 }, () => rec()), KEY, 'k1'));
 });
+
+test('v2 records seal who was assignee and reporter at signing time', async () => {
+  const { sealRecord } = await import('../src/services/seal.js');
+  const key = 'k'.repeat(32);
+  const base = { id: 'a', type: 'qa_verification', verdict: 'PASS', approverId: 'u1', approverName: 'U', note: 'ok ok ok ok ok', fingerprint: 'f', timestamp: 't', issueKey: 'X-1', seq: 1, prev: '', kid: 'k1', v: 2, assigneeAtSign: 'dev', reporterAtSign: 'rep' };
+  const s = sealRecord(base, key);
+  assert.notEqual(sealRecord({ ...base, assigneeAtSign: 'other' }, key), s);
+  assert.notEqual(sealRecord({ ...base, reporterAtSign: 'other' }, key), s);
+  // records written before v2 keep verifying under their own field list
+  const { v: _v, assigneeAtSign: _a, reporterAtSign: _r, ...legacy } = base;
+  assert.equal(sealRecord(legacy, key), sealRecord({ ...legacy, assigneeAtSign: 'x' }, key));
+});
