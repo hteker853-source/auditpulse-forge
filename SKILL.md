@@ -13,7 +13,7 @@ description: Release-evidence checks for Jira and Confluence through AuditPulse 
 | `evaluate-project-readiness` | `projectKey`, `fixVersion?` | Read only. Release gate verdict (optionally scoped to a Jira `fixVersion`) and every change that is not ready. |
 | `suggest-approved-sops` | `issueKey?`, `query?` | Read only. Searches Confluence for approved SOP pages (`sop` / `approved-sop`) relevant to a Jira change so a human reviewer can link the governing procedure. |
 | `create-evidence-subtask` | `issueKey`, `controlName` | Creates one remediation sub-task per gap (deduplicated). |
-| `generate-audit-pack` | `projectKey`, `spaceKey?` | Publishes a Confluence snapshot page with traceability matrix, sign-off ledger and SHA-256 digest. |
+| `generate-audit-pack` | `projectKey`, `spaceKey?`, `fixVersion?` | Publishes a Confluence snapshot page with traceability matrix, sign-off ledger and SHA-256 digest (optionally scoped to a `fixVersion`). |
 
 No action can sign evidence or authorize break-glass overrides. Sign-offs are made by signed-in people in the issue panel.
 
