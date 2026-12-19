@@ -26,3 +26,11 @@ test('single issue panel and single complianceEngine score source prevent duplic
   const evalCalls = [...clientSrc.matchAll(/evaluateIssue\(/g)];
   assert.equal(evalCalls.length, 1, 'atlassianClient.js must have a single evaluateIssue() call site');
 });
+
+test('workflow validator module key is unique and bound to validateRelease (must point to production env ARI in Jira workflows)', () => {
+  const validators = [...manifest.matchAll(/jira:workflowValidator:/g)];
+  assert.equal(validators.length, 1, 'manifest.yml must declare exactly one jira:workflowValidator section');
+  const keys = [...manifest.matchAll(/key:\s*auditpulse-release-gate/g)];
+  assert.equal(keys.length, 1, 'auditpulse-release-gate module key must appear exactly once');
+  assert.match(manifest, /key:\s*auditpulse-release-gate[\s\S]{0,220}function:\s*validateRelease/);
+});

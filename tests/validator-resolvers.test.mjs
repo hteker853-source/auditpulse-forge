@@ -152,3 +152,37 @@ test('Jira-only reviewer without Confluence access sees the same SOP, valid sign
   const gateAfter = await v.validateReleaseTransition({ issue: { key: 'MED-2' } });
   assert.equal(gateAfter.result, true);
 });
+
+test('safety class source is signed risk_classification (then class-[abc] label, never description prose); admin downgrade to CLASS B preserves Peer Review & QA at 100/100', async () => {
+  const { evaluateIssue, resolveSafetyClass, changeFingerprint } = await import('../src/services/complianceEngine.js');
+  const issue = {
+    key: 'MED-2',
+    fields: {
+      summary: 'Upgrade TLS 1.3 cipher suite',
+      description: 'Safety Class: Class B (IEC 62304). Transport encryption hardening with detailed regulatory rationale.',
+      status: { name: 'Backlog' },
+      labels: ['class-b'],
+      assignee: { accountId: 'dev-1', displayName: 'Dev' },
+      reporter: { accountId: 'owner-1', displayName: 'Owner' },
+    },
+  };
+  const fp = changeFingerprint(issue);
+  const linkedPages = [{ id: '524289', title: 'SOP-SEC-008', url: 'https://x.atlassian.net/wiki/524289', version: 1, labels: ['approved-sop'] }];
+  const baseSignoffs = [
+    { id: '1', type: 'risk_classification', verdict: 'PASS', safetyClass: 'CLASS C', downgradeApproved: false, approverId: 'owner-1', approverName: 'Owner', note: 'Initial C.', fingerprint: fp, timestamp: '2026-12-19T18:00:00Z', v: 3, sopSnapshot: '524289:v1' },
+    { id: '2', type: 'qa_verification', verdict: 'PASS', evidenceRef: 'TLS-SCAN', approverId: 'owner-1', approverName: 'Owner', note: 'TLS 1.3 scan passed.', fingerprint: fp, timestamp: '2026-12-19T18:05:00Z', v: 3, sopSnapshot: '524289:v1' },
+    { id: '3', type: 'peer_review', verdict: 'PASS', approverId: 'reviewer-2', approverName: 'Second Signer', note: 'Independent peer review verified.', fingerprint: fp, timestamp: '2026-12-19T18:10:00Z', v: 3, sopSnapshot: '524289:v1' },
+  ];
+  // Signed CLASS C overrides class-b label and description prose
+  assert.equal(resolveSafetyClass(baseSignoffs, issue.fields.labels), 'CLASS C');
+  // Project Admin downgrade to CLASS B aligns panel with label/description without voiding QA or Peer Review
+  const withDowngrade = [
+    ...baseSignoffs,
+    { id: '4', type: 'risk_classification', verdict: 'PASS', safetyClass: 'CLASS B', downgradeApproved: true, approverId: 'owner-1', approverName: 'Owner', note: 'Aligned to Class B per SEC-019.', fingerprint: fp, timestamp: '2026-12-19T22:30:00Z', v: 3, sopSnapshot: '524289:v1' },
+  ];
+  const audit = evaluateIssue({ issue, signoffs: withDowngrade, linkedPages, threshold: 100 });
+  assert.equal(audit.safetyClass, 'CLASS B');
+  assert.equal(audit.score, 100);
+  assert.equal(audit.grade, 'AUDIT_READY');
+  assert.equal(audit.missingControls.length, 0);
+});
