@@ -1,6 +1,6 @@
-# Demo video v11: script and captions
+# Demo video v12: script and captions
 
-**Video v11:** https://youtu.be/aoxrpJ8aPnc · **3 min 46 s** (< 5 min limit) · English narration with burned-in captions.
+**Video v12:** https://youtu.be/VErBzcrt3bs · **3 min 46 s** (< 5 min limit) · English narration with burned-in captions.
 
 **Honest note on footage:** The project dashboard, issue panel, Rovo chat, and both live production Release Gate transitions (`MED-1` blocked at `40/100` and `MED-2` allowed to `Done` at `100/100 Class B`, with `Independent Peer Review` signed by a second signer account during an independent agent test) are real screen captures of the live Forge demo sites (account names and e-mail addresses masked). The two gate transitions and the admin, MCP and tamper scenes were recorded on an earlier build; the MCP and tamper clips say so on screen. The MCP scene is a live real-time recording of the external client (`docs/evidence/mcp_client.py`) running against the production app (`docs/evidence/transcript_recorded_run.txt` covers the 4 core tools; `suggest-approved-sops` was added subsequently with unit tests). The tamper scene is a live recording of writing a forged sign-off via Jira REST and showing the panel's HMAC tamper-detection banner.
 
@@ -15,3 +15,6 @@
 9. **Live External MCP Client (`rec/mcp_live.webm`)** — Real-time OAuth + tool listing + live production evaluation matching the dashboard.
 10. **Tamper Detection (`rec/tamper_live.mp4`)** — Forged record written via plain Jira REST fails HMAC verification; evidence is ignored and quarantined.
 11. **Closing card** — Install into Jira + Confluence → Load sample MedVantage scenario → github.com/hteker853-source/auditpulse-forge.
+
+
+**v12 adds:** the core loop on sample issue MVD-8 (link SOP, sign the safety classification, edit the description, signature void), recorded on the current build.
