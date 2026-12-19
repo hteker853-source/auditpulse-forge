@@ -70,7 +70,6 @@ export const rovoEvaluateProject = async (payload) => {
         blocked: summary.blockedCount,
         breakGlassOverrides: summary.breakGlassCount || 0,
       },
-      frameworkAverages: summary.frameworkAverages,
       blockingIssues: summary.issues
         .filter((i) => i.grade !== 'AUDIT_READY')
         .map((i) => ({

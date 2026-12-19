@@ -46,7 +46,7 @@ test('rovoEvaluateProject returns gateRule, counts, and blockingIssues with brea
   assert.match(missingKey.error, /specify a Jira project key/);
   const out = await idx.rovoEvaluateProject({ projectKey: 'MVD' });
   assert.equal(out.releaseGatePassed, false);
-  assert.match(out.gateRule, /Average score never passes/);
+  assert.match(out.gateRule, /No project average is used/);
   assert.equal(out.counts.total, 1);
   assert.equal(out.blockingIssues.length, 1);
   assert.equal(out.blockingIssues[0].chainBroken, false);
