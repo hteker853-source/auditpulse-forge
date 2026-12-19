@@ -145,7 +145,12 @@ export const rovoSuggestSops = async (payload) => {
         query = words.slice(0, 2).join(' ');
       }
     }
-    const candidates = await searchConfluenceSops(query);
+    let candidates = await searchConfluenceSops(query);
+    // A title match on the issue summary is often empty; then list every approved SOP instead.
+    if (!explicitQuery && query && !(candidates || []).length) {
+      query = '';
+      candidates = await searchConfluenceSops('');
+    }
     return {
       ok: true,
       issueKey: issueKey || null,

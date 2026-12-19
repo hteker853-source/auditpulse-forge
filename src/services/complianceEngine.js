@@ -33,16 +33,38 @@ export function extractAdfText(node) {
   return out.replace(/\s+/g, ' ').trim();
 }
 
-/** Fingerprint of what a reviewer actually approved: full 256-bit SHA-256 of summary + description. */
+/** Editor-generated ids that change without the content changing. */
+const VOLATILE_ATTRS = new Set(['localId']);
+
+/** Stable serialisation of an ADF node, keeping what a reader sees or follows: text, marks (link targets), media, cards, mentions, dates. */
+const canonicalAdf = (node) => {
+  if (Array.isArray(node)) return `[${node.map(canonicalAdf).join(',')}]`;
+  if (node && typeof node === 'object') {
+    const keys = Object.keys(node).filter((k) => !VOLATILE_ATTRS.has(k) && node[k] !== undefined).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalAdf(node[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(node ?? null);
+};
+
+/** What a reviewer actually approved: SHA-256 of summary + the whole description document. "c2:" marks this format. */
 export function changeFingerprint(issue) {
+  const f = issue?.fields || {};
+  return `c2:${createHash('sha256').update(`${f.summary || ''}\n${canonicalAdf(f.description ?? null)}`).digest('hex')}`;
+}
+
+/** Text-only fingerprint used by records signed before "c2:"; kept so those signatures can still be checked. */
+export function legacyFingerprint(issue) {
   const f = issue?.fields || {};
   const text = `${f.summary || ''}\n${extractAdfText(f.description)}`;
   return createHash('sha256').update(text).digest('hex');
 }
 
 /** Matches both full 64-char SHA-256 fingerprints and legacy 16-char v1/v2 fingerprints. */
-const fpMatches = (recorded, current) =>
-  Boolean(recorded && current) && (recorded === current || (recorded.length === 16 && current.startsWith(recorded)));
+export const fpMatches = (recorded, current, legacy = '') => {
+  if (!recorded) return false;
+  if (recorded.startsWith('c2:')) return recorded === current;
+  return recorded === legacy || (recorded.length === 16 && legacy.startsWith(recorded));
+};
 
 const rank = (cls) => SAFETY_CLASSES.indexOf(cls) + 1;
 const latest = (records, type) => records.filter((r) => r.type === type).at(-1) || null;
@@ -77,11 +99,11 @@ export function sopSnapshotFor(sops = []) {
 }
 
 /** Checks the latest record of a type. A newer FAIL always revokes an older PASS. */
-function reviewState(record, fingerprint, currentSopSnapshot = '') {
+function reviewState(record, fingerprint, currentSopSnapshot = '', legacy = '') {
   if (!record) return { ok: false, reason: 'none' };
   if (record.verdict !== 'PASS') return { ok: false, reason: 'failed' };
   if (!record.approverId) return { ok: false, reason: 'anonymous' };
-  if (!fpMatches(record.fingerprint, fingerprint)) return { ok: false, reason: 'stale' };
+  if (!fpMatches(record.fingerprint, fingerprint, legacy)) return { ok: false, reason: 'stale' };
   if (record.v >= 3 && record.sopSnapshot !== undefined && record.sopSnapshot !== currentSopSnapshot) {
     return { ok: false, reason: 'sop_changed' };
   }
@@ -120,6 +142,7 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
   signoffs = (signoffs || []).filter((r) => !r.demo || labels.includes('auditpulse-demo'));
   const assigneeId = fields.assignee?.accountId || null;
   const fingerprint = changeFingerprint(issue);
+  const textFingerprint = legacyFingerprint(issue);
   const safetyClass = resolveSafetyClass(signoffs, labels);
   const isClassC = safetyClass === 'CLASS C';
 
@@ -129,7 +152,7 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
   const currentSopSnapshot = sopSnapshotFor(sops);
 
   const risk = latest(signoffs, 'risk_classification');
-  const riskState = reviewState(risk, fingerprint, currentSopSnapshot);
+  const riskState = reviewState(risk, fingerprint, currentSopSnapshot, textFingerprint);
 
   // Peer review and QA must come from someone other than the assignee (segregation of duties).
   let sodViolation = false;
@@ -146,10 +169,10 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
   };
 
   const peer = latest(signoffs, 'peer_review');
-  const peerResult = independent(peer, reviewState(peer, fingerprint, currentSopSnapshot), 'Peer review');
+  const peerResult = independent(peer, reviewState(peer, fingerprint, currentSopSnapshot, textFingerprint), 'Peer review');
 
   const qa = latest(signoffs, 'qa_verification');
-  let qaResult = independent(qa, reviewState(qa, fingerprint, currentSopSnapshot), 'QA verification');
+  let qaResult = independent(qa, reviewState(qa, fingerprint, currentSopSnapshot, textFingerprint), 'QA verification');
   if (qaResult.passed && !String(qa.evidenceRef || '').trim()) {
     qaResult = { passed: false, evidence: 'QA sign-off does not name a test report or run.' };
   }
@@ -234,7 +257,7 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
   const bgOverruled = Boolean(bg && signoffs.slice(signoffs.lastIndexOf(bg) + 1).some((r) => r.verdict === 'FAIL'));
   const bgSopOk = Boolean(bg && (bg.v < 3 || bg.sopSnapshot === undefined || bg.sopSnapshot === currentSopSnapshot));
   const breakGlassActive = Boolean(
-    bg && bg.verdict === 'OVERRIDE' && bg.approverId && fpMatches(bg.fingerprint, fingerprint) && bgNotSelf && bgSopOk && !bgOverruled && !bgExpired && !ready
+    bg && bg.verdict === 'OVERRIDE' && bg.approverId && fpMatches(bg.fingerprint, fingerprint, textFingerprint) && bgNotSelf && bgSopOk && !bgOverruled && !bgExpired && !ready
   );
   const breakGlass = breakGlassActive
     ? {
@@ -266,6 +289,7 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
     safetyClass: safetyClass || 'UNCLASSIFIED',
     isClassC,
     fingerprint,
+    legacyFingerprint: textFingerprint,
     sopSnapshot: currentSopSnapshot,
     score,
     grade,

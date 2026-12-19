@@ -6,6 +6,10 @@ import { auditSingleIssue } from './services/atlassianClient';
  * closed: if the evidence cannot be read, the transition is refused.
  */
 export const validateReleaseTransition = async ({ issue }) => {
+  // Edits made on the transition screen are not stored yet, so the evidence cannot be checked against them.
+  if (issue?.modifiedFields && ['summary', 'description'].some((f) => f in issue.modifiedFields)) {
+    return { result: false, errorMessage: 'AuditPulse release gate: save the summary or description change first, then have it reviewed and transition again.' };
+  }
   try {
     const audit = await auditSingleIssue(issue.key, { useAsApp: true });
     if (audit.grade === 'AUDIT_READY' || audit.breakGlassActive) return { result: true };

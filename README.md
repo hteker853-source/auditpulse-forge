@@ -128,13 +128,13 @@ The engine (`src/services/complianceEngine.js`) is a pure function with no LLM a
 4. Assign the issue to someone else, then record risk classification, peer review and QA.
 5. Add the **AuditPulse release gate** validator to your *Done* transition (**Project Settings → Workflows**) and try to move an incomplete issue.
 
-A free Jira developer site has room for the two or three users needed to see the independence rules.
+Reaching 100 by hand takes three users: the assignee, a peer reviewer and a different QA signer (a free developer site has room). With fewer, use the sample issues.
 
 ## Develop
 
 ```bash
 npm install
-npm test                      # 89 tests (Node >= 22): engine, seal/HKDF chain, shared threshold, 404 anchor, EDIT_ISSUES, break-glass TTL/NaN/unassigned, Jira-only reviewer SOP fallback, safety-class PASS/alignment, Confluence URL validation, client, Rovo/MCP handlers, validator, resolvers, retry, manifest
+npm test                      # 91 tests (Node >= 22): engine, seal/HKDF chain, shared threshold, 404 anchor, EDIT_ISSUES, break-glass TTL/NaN/unassigned, Jira-only reviewer SOP fallback, safety-class PASS/alignment, Confluence URL validation, client, Rovo/MCP handlers, validator, resolvers, retry, manifest
 forge deploy -e development
 forge install -e development  # once for Jira, once for Confluence
 ```
@@ -142,6 +142,9 @@ forge install -e development  # once for Jira, once for Confluence
 Teamwork Graph: not used. Related-page suggestions are not claimed; evidence comes only from signed records and labelled Confluence pages.
 
 Scopes: read/write Jira work (including issue properties), read Jira users, app storage (gate threshold), read Confluence pages and labels, search Confluence, and write pages (only for the evidence pack).
+
+- **Jira size limit.** The sign-off chain lives in one issue property (32,768 characters): roughly 20 to 40 records per issue depending on note length. When it is full, nothing more is recorded and the app says so.
+- **Gate visibility.** The project gate evaluates the issues the calling user can see; with issue security levels, hidden issues are not counted.
 
 ## Accessibility
 

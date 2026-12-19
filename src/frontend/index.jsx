@@ -84,12 +84,9 @@ const App = () => {
     label: 'Independent peer review',
     value: 'peer_review',
   });
-  const [safetyClassOpt, setSafetyClassOpt] = useState({
-    label: 'Class C — High Risk (Death or Serious Injury Possible)',
-    value: 'CLASS C',
-  });
+  const [safetyClassOpt, setSafetyClassOpt] = useState(null);
   const [signoffNote, setSignoffNote] = useState('');
-  const [verdictOpt, setVerdictOpt] = useState({ label: 'Pass', value: 'PASS' });
+  const [verdictOpt, setVerdictOpt] = useState(null);
   const [evidenceRef, setEvidenceRef] = useState('');
 
   // Break-glass emergency override modal state (Project Admins only)
@@ -170,6 +167,14 @@ const App = () => {
       setModalError('Name the test report or test run (at least 3 characters) to pass QA verification.');
       return;
     }
+    if (signoffType?.value === 'risk_classification' && !safetyClassOpt) {
+      setModalError('Choose the safety class.');
+      return;
+    }
+    if (signoffType?.value !== 'risk_classification' && !verdictOpt) {
+      setModalError('Choose a verdict: Pass or Fail.');
+      return;
+    }
     setBusy(true);
     setError('');
     setNotice('');
@@ -178,14 +183,15 @@ const App = () => {
         evidenceType: signoffType?.value || 'peer_review',
         safetyClass: signoffType?.value === 'risk_classification' ? safetyClassOpt?.value : '',
         note: signoffNote.trim(),
-        verdict: signoffType?.value === 'risk_classification' ? 'PASS' : verdictOpt.value,
+        verdict: signoffType?.value === 'risk_classification' ? 'PASS' : verdictOpt?.value,
         evidenceRef: evidenceRef.trim(),
       });
       setAudit((prev) => ({ ...updated, isAdmin: prev?.isAdmin }));
       setSignoffModalOpen(false);
       setSignoffNote('');
       setEvidenceRef('');
-      setVerdictOpt({ label: 'Pass', value: 'PASS' });
+      setVerdictOpt(null);
+      setSafetyClassOpt(null);
       setNotice(`Structured sign-off recorded — readiness score updated to ${updated.score}/100.`);
     } catch (e) {
       setModalError(e?.message || 'Failed to record sign-off.');
@@ -260,10 +266,9 @@ const App = () => {
 
   const head = {
     cells: [
-      { key: 'control', content: 'Regulatory Control', width: 24 },
-      { key: 'standard', content: 'Standard / Clause', width: 22 },
-      { key: 'status', content: 'Status', width: 12 },
-      { key: 'evidence', content: 'Evidence & Action', width: 42 },
+      { key: 'control', content: 'Control', width: 34 },
+      { key: 'status', content: 'Status', width: 18 },
+      { key: 'evidence', content: 'Evidence & Action', width: 48 },
     ],
   };
 
@@ -275,11 +280,10 @@ const App = () => {
         content: (
           <Stack space="space.050">
             <Text><Strong>{c.name}</Strong></Text>
-            <Text>Weight: {c.weight} pts</Text>
+            <Text>{c.standard} · {c.weight} pts</Text>
           </Stack>
         ),
       },
-      { key: 'standard', content: <Text>{c.standard}</Text> },
       {
         key: 'status',
         content: (
@@ -294,7 +298,7 @@ const App = () => {
           <Stack space="space.100">
             <Text>{c.evidence}</Text>
             {!c.passed && (
-              <Inline space="space.100">
+              <Stack space="space.050" alignInline="start">
                 {c.remediationType === 'sop' && (
                   <Button appearance="default" spacing="compact" onClick={openSopModal} isDisabled={busy}>
                     Link Confluence SOP
@@ -327,7 +331,7 @@ const App = () => {
                 >
                   Sub-task: {c.name}
                 </Button>
-              </Inline>
+              </Stack>
             )}
           </Stack>
         ),
@@ -510,7 +514,7 @@ const App = () => {
               )}
             </Inline>
             {(showAllHistory ? [...audit.signoffs].reverse() : audit.signoffs.slice(-6).reverse()).map((r) => {
-              const fpOk = r.fingerprint === audit.fingerprint || (r.fingerprint?.length === 16 && audit.fingerprint?.startsWith(r.fingerprint));
+              const fpOk = r.fingerprint?.startsWith('c2:') ? r.fingerprint === audit.fingerprint : r.fingerprint === audit.legacyFingerprint || (r.fingerprint?.length === 16 && audit.legacyFingerprint?.startsWith(r.fingerprint));
               const sopOk = r.v < 3 || r.sopSnapshot === undefined || r.sopSnapshot === audit.sopSnapshot;
               const stateTag = !fpOk ? 'VOID (edited)' : !sopOk ? 'VOID (SOP updated)' : r.verdict;
               const stateApp = !fpOk || !sopOk ? 'moved' : r.verdict === 'PASS' ? 'success' : 'removed';

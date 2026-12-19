@@ -20,7 +20,6 @@ import ForgeReconciler, {
   TabList,
   TabPanel,
   Tabs,
-  Tag,
   Text,
   Textfield,
   xcss,
@@ -205,8 +204,8 @@ const ProjectDashboard = () => {
   const tableHead = {
     cells: [
       { key: 'key', content: 'Issue', width: 11 },
-      { key: 'cls', content: 'Class', width: 10 },
-      { key: 'summary', content: 'Change Summary', width: 25 },
+      { key: 'cls', content: 'Class', width: 7 },
+      { key: 'summary', content: 'Change Summary', width: 28 },
       { key: 'score', content: 'Score', width: 11 },
       { key: 'status', content: 'Audit Status', width: 13 },
       { key: 'sops', content: 'Linked SOPs', width: 12 },
@@ -228,15 +227,7 @@ const ProjectDashboard = () => {
     key: iss.issueKey,
     cells: [
       { key: 'key', content: <Link href={`/browse/${iss.issueKey}`} openNewTab><Strong>{iss.issueKey}</Strong></Link> },
-      {
-        key: 'cls',
-        content: (
-          <Tag
-            text={iss.safetyClass === 'UNCLASSIFIED' ? 'Unset' : iss.safetyClass}
-            color={iss.isClassC ? 'red' : 'purple'}
-          />
-        ),
-      },
+      { key: 'cls', content: <Text><Strong>{iss.safetyClass === 'UNCLASSIFIED' ? '–' : String(iss.safetyClass).replace('CLASS ', '')}</Strong></Text> },
       { key: 'summary', content: <Text>{iss.summary}</Text> },
       { key: 'score', content: <Text><Strong>{iss.score}%</Strong></Text> },
       {
@@ -371,16 +362,8 @@ const ProjectDashboard = () => {
       <Inline space="space.200" shouldWrap>
         <Box xcss={kpiStyle}>
           <Stack space="space.050">
-            <Heading as="h2">Average score (info only)</Heading>
-            <Text><Strong>{summary.averageScore}%</Strong></Text>
-            <ProgressBar ariaLabel={`Average readiness score ${summary.averageScore} percent, information only`} value={summary.averageScore / 100} appearance={summary.releaseGatePassed ? 'success' : 'default'} />
-            <Text>The gate never uses this average.</Text>
-          </Stack>
-        </Box>
-        <Box xcss={kpiStyle}>
-          <Stack space="space.050">
-            <Heading as="h2">Audit-Ready Changes</Heading>
-            <Text><Strong>{summary.readyCount} / {summary.totalIssues}</Strong></Text>
+            <Text>Audit-Ready Changes</Text>
+            <Heading as="h2">{summary.readyCount} / {summary.totalIssues}</Heading>
             <Lozenge appearance={summary.releaseGatePassed ? 'success' : 'default'}>
               {summary.releaseGatePassed ? 'All ready' : `${summary.totalIssues - summary.readyCount} not ready`}
             </Lozenge>
@@ -388,8 +371,8 @@ const ProjectDashboard = () => {
         </Box>
         <Box xcss={kpiStyle}>
           <Stack space="space.050">
-            <Heading as="h2">Blocked Changes</Heading>
-            <Text><Strong>{summary.blockedCount}</Strong></Text>
+            <Text>Blocked Changes</Text>
+            <Heading as="h2">{summary.blockedCount}</Heading>
             <Lozenge appearance={summary.blockedCount > 0 ? 'removed' : 'success'}>
               {summary.blockedCount > 0 ? 'Action Required' : 'Clear'}
             </Lozenge>
@@ -397,8 +380,8 @@ const ProjectDashboard = () => {
         </Box>
         <Box xcss={kpiStyle}>
           <Stack space="space.050">
-            <Heading as="h2">Approved Procedures</Heading>
-            <Text><Strong>{summary.uniqueSopCount}</Strong></Text>
+            <Text>Approved Procedures</Text>
+            <Heading as="h2">{summary.uniqueSopCount}</Heading>
           </Stack>
         </Box>
       </Inline>

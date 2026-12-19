@@ -208,3 +208,10 @@ test('publishing to an unknown space fails instead of using another space', asyn
   await assert.rejects(client.publishConfluenceAuditPack('MVD', 'SECRET'), /was not found/);
   assert.equal(state.calls.some((c) => c.method === 'POST' && /\/wiki\/api\/v2\/pages$/.test(c.path)), false);
 });
+
+test('an earlier assignee cannot override the gate with break-glass', async () => {
+  perms.ADMINISTER_PROJECTS = true;
+  history = [{ items: [{ field: 'assignee', from: 'u-reviewer', to: 'u-dev' }] }];
+  await assert.rejects(client.recordBreakGlassOverride('MVD-1', 'INC-1 urgent hotfix, review follows within a day'), /assignee of this change earlier/);
+  assert.equal(props, null);
+});

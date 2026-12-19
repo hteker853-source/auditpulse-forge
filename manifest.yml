@@ -23,6 +23,7 @@ modules:
       resolver:
         function: resolver
       render: native
+      config: true
       title: AuditPulse Traceability Matrix
       description: Live regulatory compliance traceability matrix linking Jira changes, Confluence SOPs, and verification evidence.
 

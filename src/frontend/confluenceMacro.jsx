@@ -172,8 +172,18 @@ const MacroApp = () => {
   );
 };
 
+/** Shown when an editor configures the macro, so readers see the matrix without typing a key. */
+const Config = () => (
+  <Stack space="space.050">
+    <Label labelFor="projectKey">Jira project key</Label>
+    <Textfield id="projectKey" name="projectKey" />
+  </Stack>
+);
+
 ForgeReconciler.render(
   <React.StrictMode>
     <MacroApp />
   </React.StrictMode>
 );
+
+ForgeReconciler.addConfig(<Config />);

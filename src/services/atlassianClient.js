@@ -5,6 +5,7 @@ import { withRetry } from './retry';
 import { normIssueKey, normProjectKey, cleanText, clampThreshold } from './inputs';
 import api, { route } from '@forge/api';
 import {
+  fpMatches,
   evaluateIssue,
   aggregateProjectAudit,
   changeFingerprint,
@@ -104,14 +105,23 @@ export async function getIssueSignoffs(issueKey, siteId = '') {
   return (await readSignoffs(issueKey, siteId)).records;
 }
 
+/** Jira rejects issue property values above 32768 characters. */
+const PROPERTY_LIMIT = 32768;
+
 /** Keeps a copy of a tampered history so a later sign-off cannot silently erase the trace. */
 async function quarantine(issueKey, raw) {
   const prop = `${SIGNOFF_PROP}.quarantine`;
   const cur = await withRetry(api.asApp()).requestJira(route`/rest/api/3/issue/${issueKey}/properties/${prop}`);
   const entries = cur.ok ? ((await cur.json())?.value?.entries || []) : [];
-  entries.push({ at: new Date().toISOString(), raw });
+  const json = JSON.stringify(raw);
+  // A copy too large for one property is kept as its digest, size and beginning, so a junk value cannot block the restart.
+  entries.push(json.length <= PROPERTY_LIMIT / 2
+    ? { at: new Date().toISOString(), raw }
+    : { at: new Date().toISOString(), truncated: true, length: json.length, sha256: crypto.createHash('sha256').update(json).digest('hex'), head: json.slice(0, 4000) });
+  let kept = entries.slice(-5);
+  while (kept.length > 1 && JSON.stringify({ entries: kept }).length > PROPERTY_LIMIT) kept = kept.slice(1);
   const put = await withRetry(api.asApp()).requestJira(route`/rest/api/3/issue/${issueKey}/properties/${prop}`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ entries: entries.slice(-5) }),
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ entries: kept }),
   });
   if (!put.ok) throw new Error(`The evidence history of ${issueKey} is broken and could not be quarantined (${put.status}); nothing was signed.`);
 }
@@ -167,10 +177,14 @@ async function appendRecord(issueKey, record, origin, canRestart) {
 export async function saveIssueSignoffs(issueKey, records, siteId = '') {
   const resolvedSite = siteId || (records.some((r) => r?.v >= 3) ? await siteOrigin(withRetry(api.asApp())) : '');
   const sealed = sealChain(issueKey, records, sealKey(), currentKid(), resolvedSite);
+  const body = JSON.stringify({ records: sealed });
+  if (body.length > PROPERTY_LIMIT) {
+    throw new Error(`The sign-off history of ${issueKey} is full (Jira stores at most ${PROPERTY_LIMIT} characters per issue). Nothing was recorded; continue the review on a follow-up issue.`);
+  }
   const res = await withRetry(api.asApp()).requestJira(route`/rest/api/3/issue/${issueKey}/properties/${SIGNOFF_PROP}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ records: sealed }),
+    body,
   });
   if (!res.ok) throw new Error(`Could not store the sign-off for ${issueKey}: ${res.status}`);
   const last = sealed[sealed.length - 1];
@@ -470,6 +484,18 @@ async function wasEverAssignee(client, issueKey, accountId) {
   throw new Error(`The history of ${issueKey} is too long to check independence.`);
 }
 
+/** What the auditor's ledger says about one record: the same rules the gate applies. */
+export function ledgerState(audit, record, index) {
+  if (!fpMatches(record.fingerprint, audit.fingerprint, audit.legacyFingerprint)) return 'Void (change edited)';
+  if (record.v >= 3 && record.sopSnapshot !== undefined && record.sopSnapshot !== audit.sopSnapshot) return 'Void (SOP version changed)';
+  if (record.type === 'break_glass') return audit.breakGlassActive ? 'Emergency override active (24h)' : 'Emergency override not in force';
+  if (audit.signoffs.slice(index + 1).some((r) => r.type === record.type)) return 'Superseded by a later record';
+  if (record.type !== 'risk_classification' && record.approverId && (record.approverId === audit.assigneeId || record.approverId === record.assigneeAtSign)) {
+    return 'Not counted (signer is the assignee)';
+  }
+  return record.verdict === 'PASS' ? 'Current' : 'Current (FAIL)';
+}
+
 const SIGNOFF_TYPES = ['peer_review', 'qa_verification', 'risk_classification'];
 
 /**
@@ -587,6 +613,9 @@ export async function recordBreakGlassOverride(rawIssueKey, justification) {
   const [chain, linkedPages] = await Promise.all([readSignoffs(issueKey, origin), fetchLinkedPages(client, issueKey, origin)]);
   const approvedSops = linkedPages.filter((p) => (p.labels || []).some((l) => SOP_LABELS.includes(String(l).toLowerCase())));
 
+  if (await wasEverAssignee(client, issueKey, user.accountId)) {
+    throw new Error('Segregation of duties: you were an assignee of this change earlier, so you cannot override its gate.');
+  }
   const record = {
     id: crypto.randomUUID(),
     type: 'break_glass',
@@ -812,14 +841,10 @@ export async function publishConfluenceAuditPack(rawProjectKey, preferredSpaceKe
     })
     .join('');
 
+  const tampered = summary.issues.filter((i) => i.chainBroken).map((i) => i.issueKey);
   const ledger = summary.issues
     .flatMap((i) =>
-      i.signoffs.map((g) => {
-        const fpOk = g.fingerprint === i.fingerprint || (g.fingerprint?.length === 16 && i.fingerprint?.startsWith(g.fingerprint));
-        const sopOk = g.v < 3 || g.sopSnapshot === undefined || g.sopSnapshot === i.sopSnapshot;
-        const stateText = !fpOk ? 'Void (change edited)' : !sopOk ? 'Void (SOP version changed)' : g.type === 'break_glass' ? 'Emergency Override (24h TTL)' : 'Current';
-        return { key: i.issueKey, stateText, ...g };
-      })
+      i.signoffs.map((g, n) => ({ key: i.issueKey, stateText: ledgerState(i, g, n), ...g }))
     )
     .map(
       (g) =>
@@ -827,16 +852,20 @@ export async function publishConfluenceAuditPack(rawProjectKey, preferredSpaceKe
     )
     .join('');
 
+  const tamperHtml = tampered.length
+    ? `<p><strong>WARNING — evidence history tampered or broken on: ${esc(tampered.join(', '))}. No sign-off of these issues is counted or listed below.</strong></p>`
+    : '';
+
   const storageHtml = `
     <h1>AuditPulse Regulatory Evidence Pack — Project ${esc(projectKey)}</h1>
     <p><strong>Generated:</strong> ${esc(timestamp)} | <strong>Snapshot SHA-256:</strong> <code>${esc(digest)}</code></p>
     <p><strong>Release Gate Verdict:</strong> ${esc(gateText)}</p>
+    ${tamperHtml}
     <h2>1. Executive Compliance Summary</h2>
     <table>
       <tbody>
-        <tr><th>Overall Readiness</th><th>Audit-Ready</th><th>Needs Evidence</th><th>Blocked</th><th>Unique SOPs</th><th>IEC 62304</th><th>ISO 27001</th><th>SOC 2 CC8.1</th></tr>
+        <tr><th>Audit-Ready</th><th>Needs Evidence</th><th>Blocked</th><th>Unique SOPs</th><th>IEC 62304</th><th>ISO 27001</th><th>SOC 2 CC8.1</th></tr>
         <tr>
-          <td><strong>${summary.averageScore}%</strong></td>
           <td>${summary.readyCount} / ${summary.totalIssues}</td>
           <td>${summary.needsEvidenceCount}</td>
           <td>${summary.blockedCount}</td>

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateIssue, aggregateProjectAudit, changeFingerprint, resolveSafetyClass } from '../src/services/complianceEngine.js';
+import { evaluateIssue, aggregateProjectAudit, changeFingerprint, legacyFingerprint, fpMatches, resolveSafetyClass } from '../src/services/complianceEngine.js';
 
 const issue = (over = {}) => ({
   key: over.key || 'MED-1',
@@ -182,4 +182,13 @@ test('a FAIL recorded after a break-glass override revokes the override', () => 
   assert.equal(open.breakGlassActive, true);
   const failed = evaluateIssue({ issue: i, signoffs: [bg, sign(i, 'qa_verification', { verdict: 'FAIL' })], linkedPages: sop });
   assert.equal(failed.breakGlassActive, false);
+});
+
+test('the fingerprint covers link targets and media, ignores editor ids, and old text-only signatures still match', () => {
+  const doc = (href, localId) => ({ fields: { summary: 's', description: { type: 'doc', content: [{ type: 'paragraph', attrs: { localId }, content: [{ type: 'text', text: 'spec', marks: [{ type: 'link', attrs: { href } }] }] }] } } });
+  const a = doc('https://example.test/v1', 'x');
+  assert.notEqual(changeFingerprint(a), changeFingerprint(doc('https://example.test/v2', 'x')));
+  assert.equal(changeFingerprint(a), changeFingerprint(doc('https://example.test/v1', 'y')));
+  assert.equal(fpMatches(legacyFingerprint(a), changeFingerprint(a), legacyFingerprint(a)), true);
+  assert.equal(fpMatches(changeFingerprint(a), changeFingerprint(doc('https://example.test/v2', 'x')), legacyFingerprint(a)), false);
 });
