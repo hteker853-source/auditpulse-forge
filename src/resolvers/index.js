@@ -44,7 +44,7 @@ resolver.define('linkSop', async ({ context, payload }) => {
 
 resolver.define('recordSignoff', async ({ context, payload }) => {
   const issueKey = payload?.issueKey || context?.extension?.issue?.key;
-  const { evidenceType, note, safetyClass, verdict, evidenceRef } = payload || {};
+  const { evidenceType, note, safetyClass, verdict, evidenceRef, reviewed } = payload || {};
   if (!issueKey || !evidenceType) {
     throw new Error('Missing issueKey or evidenceType');
   }
@@ -52,16 +52,17 @@ resolver.define('recordSignoff', async ({ context, payload }) => {
     safetyClass: safetyClass || '',
     verdict: verdict || 'PASS',
     evidenceRef: evidenceRef || '',
+    reviewed: reviewed || null,
   });
 });
 
 resolver.define('recordBreakGlass', async ({ context, payload }) => {
   const issueKey = payload?.issueKey || context?.extension?.issue?.key;
-  const { justification } = payload || {};
+  const { justification, reviewed } = payload || {};
   if (!issueKey || !justification) {
     throw new Error('Missing issueKey or justification');
   }
-  const audit = await recordBreakGlassOverride(issueKey, justification);
+  const audit = await recordBreakGlassOverride(issueKey, justification, { reviewed: reviewed || null });
   return { ...audit, isAdmin: true };
 });
 

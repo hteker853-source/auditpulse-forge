@@ -106,7 +106,7 @@ const MacroApp = () => {
   return (
     <Box xcss={cardStyle}>
       <Stack space="space.200">
-        <Inline spread="space-between" alignBlock="center">
+        <Inline spread="space-between" alignBlock="center" shouldWrap>
           <Stack space="space.050">
             <Heading as="h3">AuditPulse Live Traceability Matrix</Heading>
             <Text>Real-time IEC 62304, ISO 27001 A.8.32 &amp; SOC 2 CC8.1 evidence status synced from Jira.</Text>
@@ -147,7 +147,7 @@ const MacroApp = () => {
           </SectionMessage>
         ) : summary ? (
           <Stack space="space.150">
-            <Inline spread="space-between" alignBlock="center">
+            <Inline spread="space-between" alignBlock="center" shouldWrap>
               <Text>
                 <Strong>Project {summary.projectKey} Readiness:</Strong> {summary.readyCount}/{summary.totalIssues} Audit-Ready (info avg: {summary.averageScore}%)
               </Text>

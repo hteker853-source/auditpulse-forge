@@ -185,6 +185,7 @@ const App = () => {
         note: signoffNote.trim(),
         verdict: signoffType?.value === 'risk_classification' ? 'PASS' : verdictOpt?.value,
         evidenceRef: evidenceRef.trim(),
+        reviewed: { fingerprint: audit.fingerprint, sopSnapshot: audit.sopSnapshot },
       });
       setAudit((prev) => ({ ...updated, isAdmin: prev?.isAdmin }));
       setSignoffModalOpen(false);
@@ -232,7 +233,10 @@ const App = () => {
     setError('');
     setNotice('');
     try {
-      const updated = await invoke('recordBreakGlass', { justification: bgNote.trim() });
+      const updated = await invoke('recordBreakGlass', {
+        justification: bgNote.trim(),
+        reviewed: { fingerprint: audit.fingerprint, sopSnapshot: audit.sopSnapshot },
+      });
       setAudit((prev) => ({ ...updated, isAdmin: prev?.isAdmin ?? true }));
       setBgModalOpen(false);
       setBgNote('');
@@ -301,7 +305,7 @@ const App = () => {
               <Stack space="space.050" alignInline="start">
                 {c.remediationType === 'sop' && (
                   <Button appearance="default" spacing="compact" onClick={openSopModal} isDisabled={busy}>
-                    Link Confluence SOP
+                    Link SOP
                   </Button>
                 )}
                 {c.remediationType === 'signoff' && (
@@ -320,7 +324,7 @@ const App = () => {
                     }}
                     isDisabled={busy}
                   >
-                    Sign: {c.name}
+                    Sign {c.name}
                   </Button>
                 )}
                 <Button
@@ -367,7 +371,7 @@ const App = () => {
       {/* Header Score Card */}
       <Box xcss={cardStyle}>
         <Stack space="space.150">
-          <Inline spread="space-between" alignBlock="center">
+          <Inline spread="space-between" alignBlock="center" shouldWrap>
             <Inline space="space.100" alignBlock="center">
               <Heading as="h3">AuditPulse Readiness</Heading>
               <Lozenge appearance={audit.breakGlassActive ? 'moved' : gradeAppearance(audit.grade)} isBold>
@@ -436,7 +440,7 @@ const App = () => {
                 <ButtonGroup>
                   {primaryIsSop && (
                     <Button appearance="primary" onClick={openNextGap} isDisabled={busy}>
-                      Link Approved SOP
+                      Link SOP
                     </Button>
                   )}
                   {primaryIsSign && (
@@ -451,7 +455,7 @@ const App = () => {
                   )}
                   {!primaryIsSign && (
                     <Button appearance="default" onClick={() => { setModalError(''); setSignoffModalOpen(true); }} isDisabled={busy}>
-                      Record Sign-off
+                      Sign
                     </Button>
                   )}
                   {rovoOn && (
@@ -505,7 +509,7 @@ const App = () => {
       {audit.signoffs?.length > 0 && (
         <Box xcss={cardStyle}>
           <Stack space="space.100">
-            <Inline spread="space-between" alignBlock="center">
+            <Inline spread="space-between" alignBlock="center" shouldWrap>
               <Heading as="h4">Signed evidence history ({audit.signoffs.length})</Heading>
               {audit.signoffs.length > 6 && (
                 <Button appearance="subtle" spacing="compact" onClick={() => setShowAllHistory((v) => !v)}>
@@ -582,10 +586,10 @@ const App = () => {
                   <Stack space="space.100">
                     {sopResults.map((p) => (
                       <Box key={p.id} xcss={metricBoxStyle}>
-                        <Inline spread="space-between" alignBlock="center">
+                        <Inline spread="space-between" alignBlock="center" shouldWrap>
                           <Text><Strong>{p.title}</Strong></Text>
                           <Button appearance="primary" spacing="compact" onClick={() => handleLinkSop(p)} isDisabled={busy}>
-                            Link SOP
+                            {`Link ${p.title}`}
                           </Button>
                         </Inline>
                       </Box>
@@ -670,7 +674,7 @@ const App = () => {
                   </Stack>
                 )}
                 <Stack space="space.050">
-                  <Label labelFor="evidence-note">{`Evidence note (${(signoffNote || '').trim().length}/10 min characters)`}</Label>
+                  <Label labelFor="evidence-note">Evidence note (required, at least 10 characters)</Label>
                   <TextArea
                     id="evidence-note"
                     placeholder="e.g., HIL boundary suite #491 passed 120/120 cases; max latency 138ms."
@@ -710,7 +714,7 @@ const App = () => {
                   </Text>
                 </SectionMessage>
                 <Stack space="space.050">
-                  <Label labelFor="break-glass-note">{`Mandatory justification (${(bgNote || '').trim().length}/30 min characters: incident ID, risk, post-release plan)`}</Label>
+                  <Label labelFor="break-glass-note">Justification (required, at least 30 characters: incident ID, risk, post-release plan)</Label>
                   <TextArea
                     id="break-glass-note"
                     placeholder="e.g., SEV-1 infusion pump watchdog timeout hotfix (INC-884). Post-release QA and peer review tracked in MVD-42 within 24h."

@@ -215,3 +215,8 @@ test('an earlier assignee cannot override the gate with break-glass', async () =
   await assert.rejects(client.recordBreakGlassOverride('MVD-1', 'INC-1 urgent hotfix, review follows within a day'), /assignee of this change earlier/);
   assert.equal(props, null);
 });
+
+test('nothing is signed when the change moved after the signer opened it', async () => {
+  await assert.rejects(sign('risk_classification', { safetyClass: 'CLASS B', reviewed: { fingerprint: 'c2:old', sopSnapshot: '' } }), /changed after you opened it/);
+  assert.equal(props, null);
+});

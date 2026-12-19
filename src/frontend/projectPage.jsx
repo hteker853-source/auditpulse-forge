@@ -104,6 +104,7 @@ const ProjectDashboard = () => {
       const pack = await invoke('publishAuditPack', {
         projectKey: summary?.projectKey,
         spaceKey: selectedSpace?.value || '',
+        fixVersion: activeFixVersion,
       });
       setPublishedPack(pack);
       setNotice(`Published Audit Evidence Pack "${pack.title}" (SHA-256: ${pack.digest}) to Confluence space ${pack.spaceKey}.`);
@@ -257,7 +258,7 @@ const ProjectDashboard = () => {
               onClick={() => handleCreateFix(iss.issueKey, iss.missingControls[0])}
               isDisabled={busy}
             >
-              Create Fix Sub-task ({iss.missingControls[0].name})
+              Fix {iss.issueKey}: {iss.missingControls[0].name}
             </Button>
           </Stack>
         ) : (
@@ -269,7 +270,7 @@ const ProjectDashboard = () => {
 
   return (
     <Stack space="space.250">
-      <Inline spread="space-between" alignBlock="center">
+      <Inline spread="space-between" alignBlock="center" shouldWrap>
         <Stack space="space.050">
           <Heading as="h1">AuditPulse — Release Readiness ({summary.projectKey})</Heading>
           <Text>Continuous regulatory evidence traceability for IEC 62304, ISO/IEC 27001:2022, and SOC 2 Type II.</Text>

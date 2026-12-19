@@ -251,14 +251,15 @@ export async function setThreshold(projectKey, releaseGateThreshold) {
     const anchor = await findProjectAnchorIssue(client, projectKey);
     if (anchor) {
       const body = { projectKey, releaseGateThreshold: t, rev, seal: sealConfig(projectKey, t, rev), updatedAt: new Date().toISOString() };
-      await client.requestJira(route`/rest/api/3/issue/${anchor}/properties/${CONFIG_PROP}`, {
+      const put = await client.requestJira(route`/rest/api/3/issue/${anchor}/properties/${CONFIG_PROP}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
+      if (!put.ok) throw new Error(`HTTP ${put.status}`);
     }
   } catch (err) {
-    console.warn(`[AuditPulse] Could not mirror threshold to Jira anchor issue: ${err?.message}`);
+    throw new Error(`The threshold could not be stored on the project, so Jira and Confluence may disagree. Save it again. (${err?.message})`);
   }
 }
 
@@ -299,7 +300,7 @@ export function samesitePageId(url, origin) {
  * when the viewing Jira user lacks a Confluence seat or space read permission (HTTP 401/403/404),
  * so the issue panel and sign-off sopSnapshot always match the asApp() workflow release gate.
  */
-async function fetchLinkedPages(client, issueKey, origin, useAsApp = false, cache = null) {
+async function fetchLinkedPages(client, issueKey, origin, useAsApp = false, cache = null, { strict = false } = {}) {
   const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`);
   if (!res.ok) throw new Error(`Cannot read links of ${issueKey}: ${res.status}`);
   const ids = [...new Set((await res.json()).map((l) => samesitePageId(l?.object?.url, origin)).filter(Boolean))];
@@ -325,6 +326,8 @@ async function fetchLinkedPages(client, issueKey, origin, useAsApp = false, cach
         appClient.requestConfluence(route`/wiki/api/v2/pages/${id}/labels`),
       ]);
     }
+    const transient = (r) => !r || r.status === 429 || r.status >= 500;
+    if (strict && (transient(pageRes) || transient(labelRes))) throw new Error('Confluence is not answering for a linked procedure, so nothing was signed. Try again.');
     if (!pageRes?.ok || !labelRes?.ok) return null;
     const page = await pageRes.json();
     if (page.status !== 'current') return null;
@@ -370,17 +373,21 @@ export async function auditSingleIssue(rawIssueKey, { useAsApp = false } = {}) {
 
 const REMEDIATION_LABEL = 'auditpulse-remediation';
 const REMEDIATION_PROP = 'auditpulse.remediation';
-const sealRemediation = (issueKey) => crypto.createHmac('sha256', sealKey()).update(`rem:${issueKey}`).digest('hex');
+/** Covers the item as AuditPulse wrote it: rewritten into real work, it is gated again. */
+const sealRemediation = (issue) => crypto.createHmac('sha256', sealKey()).update(`rem:${issue.key}:${changeFingerprint(issue)}`).digest('hex');
 
 async function markRemediation(issueKey) {
+  const res = await withRetry(api.asApp()).requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary,description`);
+  if (!res.ok) return; // unmarked items stay in the gate
+  const issue = { key: issueKey, fields: (await res.json()).fields };
   await withRetry(api.asApp()).requestJira(route`/rest/api/3/issue/${issueKey}/properties/${REMEDIATION_PROP}`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seal: sealRemediation(issueKey) }),
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seal: sealRemediation(issue) }),
   });
 }
 
-async function isAppRemediation(issueKey) {
-  const res = await withRetry(api.asApp()).requestJira(route`/rest/api/3/issue/${issueKey}/properties/${REMEDIATION_PROP}`);
-  return res.ok && (await res.json())?.value?.seal === sealRemediation(issueKey);
+async function isAppRemediation(issue) {
+  const res = await withRetry(api.asApp()).requestJira(route`/rest/api/3/issue/${issue.key}/properties/${REMEDIATION_PROP}`);
+  return res.ok && (await res.json())?.value?.seal === sealRemediation(issue);
 }
 
 /**
@@ -418,7 +425,7 @@ export async function auditProject(rawProjectKey, { useAsApp = false, fixVersion
   const inScope = [];
   for (const issue of issues) {
     const labelled = (issue.fields?.labels || []).includes(REMEDIATION_LABEL);
-    if (!(labelled && (await isAppRemediation(issue.key)))) inScope.push(issue);
+    if (!(labelled && (await isAppRemediation(issue)))) inScope.push(issue);
   }
   const pageCache = new Map();
   const audits = await mapLimit(inScope, 8, (issue) => evaluateFetched(client, issue, origin, threshold, useAsApp, pageCache));
@@ -496,13 +503,22 @@ export function ledgerState(audit, record, index) {
   return record.verdict === 'PASS' ? 'Current' : 'Current (FAIL)';
 }
 
+/** A signature must cover what the signer saw: refuse if the change or its procedures moved since the panel was loaded. */
+function assertStillReviewed(reviewed, issue, linkedPages) {
+  if (!reviewed) return;
+  const approved = linkedPages.filter((p) => (p.labels || []).some((l) => SOP_LABELS.includes(String(l).toLowerCase())));
+  if (reviewed.fingerprint !== changeFingerprint(issue) || (reviewed.sopSnapshot || '') !== sopSnapshotFor(approved)) {
+    throw new Error('The change or a linked procedure changed after you opened it, so nothing was signed. Refresh, review it again, then sign.');
+  }
+}
+
 const SIGNOFF_TYPES = ['peer_review', 'qa_verification', 'risk_classification'];
 
 /**
  * Records an attributable sign-off for the change as it reads right now. Only a signed-in person
  * can sign: no Rovo or MCP action exposes this function.
  */
-export async function recordEvidenceSignoff(rawIssueKey, evidenceType, note, { safetyClass = '', verdict = 'PASS', evidenceRef = '' } = {}) {
+export async function recordEvidenceSignoff(rawIssueKey, evidenceType, note, { safetyClass = '', verdict = 'PASS', evidenceRef = '', reviewed = null } = {}) {
   const issueKey = normIssueKey(rawIssueKey);
   if (!SIGNOFF_TYPES.includes(evidenceType)) throw new Error('Unknown sign-off type.');
   if (!['PASS', 'FAIL'].includes(verdict)) throw new Error('Verdict must be PASS or FAIL.');
@@ -529,7 +545,8 @@ export async function recordEvidenceSignoff(rawIssueKey, evidenceType, note, { s
     throw new Error('Segregation of duties: you were an assignee of this change earlier, so you cannot review it.');
   }
 
-  const [chain, linkedPages] = await Promise.all([readSignoffs(issueKey, origin), fetchLinkedPages(client, issueKey, origin)]);
+  const [chain, linkedPages] = await Promise.all([readSignoffs(issueKey, origin), fetchLinkedPages(client, issueKey, origin, undefined, undefined, { strict: true })]);
+  assertStillReviewed(reviewed, issue, linkedPages);
   if (chain.broken) {
     if (!(await checkProjectAdmin(issue.fields.project.key))) {
       throw new Error('Evidence history of this issue is broken or tampered with. Only a Jira Project Administrator can inspect and restart the chain.');
@@ -591,7 +608,7 @@ export async function recordEvidenceSignoff(rawIssueKey, evidenceType, note, { s
  * with a mandatory justification (>= 30 chars). Sealed into the same tamper-evident chain (v3)
  * and posted to issue comments. Does NOT fake control scores; post-release audit remains required.
  */
-export async function recordBreakGlassOverride(rawIssueKey, justification) {
+export async function recordBreakGlassOverride(rawIssueKey, justification, { reviewed = null } = {}) {
   const issueKey = normIssueKey(rawIssueKey);
   const cleanNote = String(justification || '').trim().slice(0, 1000);
   if (cleanNote.length < 30) {
@@ -610,7 +627,8 @@ export async function recordBreakGlassOverride(rawIssueKey, justification) {
     throw new Error('Segregation of duties: an administrator cannot authorize a break-glass override on their own assigned issue.');
   }
 
-  const [chain, linkedPages] = await Promise.all([readSignoffs(issueKey, origin), fetchLinkedPages(client, issueKey, origin)]);
+  const [chain, linkedPages] = await Promise.all([readSignoffs(issueKey, origin), fetchLinkedPages(client, issueKey, origin, undefined, undefined, { strict: true })]);
+  assertStillReviewed(reviewed, issue, linkedPages);
   const approvedSops = linkedPages.filter((p) => (p.labels || []).some((l) => SOP_LABELS.includes(String(l).toLowerCase())));
 
   if (await wasEverAssignee(client, issueKey, user.accountId)) {
@@ -811,9 +829,10 @@ export async function publishConfluenceAuditPack(rawProjectKey, preferredSpaceKe
   }
 
   const timestamp = new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+  const scope = cleanText(fixVersion, 80) ? `release ${cleanText(fixVersion, 80)}` : 'all changes';
   const digest = crypto
     .createHash('sha256')
-    .update(JSON.stringify({ projectKey, timestamp, issues: summary.issues.map((i) => [i.issueKey, i.score, i.grade, i.fingerprint, i.signoffs]) }))
+    .update(JSON.stringify({ projectKey, scope, timestamp, issues: summary.issues.map((i) => [i.issueKey, i.score, i.grade, i.fingerprint, i.signoffs]) }))
     .digest('hex');
 
   const gateText = summary.releaseGatePassed ? 'PASSED' : `BLOCKED — ${summary.releaseGateReason}`;
@@ -857,7 +876,7 @@ export async function publishConfluenceAuditPack(rawProjectKey, preferredSpaceKe
     : '';
 
   const storageHtml = `
-    <h1>AuditPulse Regulatory Evidence Pack — Project ${esc(projectKey)}</h1>
+    <h1>AuditPulse Regulatory Evidence Pack — Project ${esc(projectKey)} (${esc(scope)})</h1>
     <p><strong>Generated:</strong> ${esc(timestamp)} | <strong>Snapshot SHA-256:</strong> <code>${esc(digest)}</code></p>
     <p><strong>Release Gate Verdict:</strong> ${esc(gateText)}</p>
     ${tamperHtml}
@@ -888,7 +907,7 @@ export async function publishConfluenceAuditPack(rawProjectKey, preferredSpaceKe
     <p><em>Generated by AuditPulse. The digest covers every score and sign-off record at generation time. This page is a snapshot; the live tamper-evident records stay on each Jira issue as HMAC-sealed properties.</em></p>
   `.trim();
 
-  const title = `AuditPulse Evidence Pack — ${projectKey} (${timestamp})`;
+  const title = `AuditPulse Evidence Pack — ${projectKey}, ${scope} (${timestamp})`;
   const createRes = await client.requestConfluence(route`/wiki/api/v2/pages`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
