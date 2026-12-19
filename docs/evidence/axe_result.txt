@@ -1,5 +1,5 @@
-axe-core 4.x, WCAG 2.0/2.1/2.2 A+AA, run 2026-12-17 on the live demo site after the ariaLabel fix.
-project page region: violations=0 (21 rules passed)
-issue panel region: violations=0 (16 rules passed)
-Before the fix: 1 serious violation (aria-progressbar-name) on the project page.
-Scripts: axe_run_project_page.py, axe_run_issue_panel.py
+axe-core, WCAG 2.0/2.1/2.2 A+AA, live demo site, 2026-12-20 (ortak script: project page, issue panel, open sign-off dialog)
+proje {"oge": 577, "gecen": 28, "ihlal": []}
+panel {"oge": 191, "gecen": 16, "ihlal": []}
+imza_penceresi {"oge": 50, "gecen": 18, "ihlal": []}
+etiketli alanlar: [1, 1]

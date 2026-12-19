@@ -166,6 +166,7 @@ const ProjectDashboard = () => {
       const updated = await invoke('saveProjectConfig', {
         projectKey: summary?.projectKey,
         releaseGateThreshold: Math.round(parsed),
+        fixVersion: activeFixVersion,
       });
       setSummary(updated);
       setNotice(`Release gate threshold updated to ${updated.releaseGateThreshold}%.`);
@@ -230,7 +231,7 @@ const ProjectDashboard = () => {
       { key: 'key', content: <Link href={`/browse/${iss.issueKey}`} openNewTab><Strong>{iss.issueKey}</Strong></Link> },
       { key: 'cls', content: <Text><Strong>{iss.safetyClass === 'UNCLASSIFIED' ? '–' : String(iss.safetyClass).replace('CLASS ', '')}</Strong></Text> },
       { key: 'summary', content: <Text>{iss.summary}</Text> },
-      { key: 'score', content: <Text><Strong>{iss.score}%</Strong></Text> },
+      { key: 'score', content: <Text><Strong>{iss.score}/100</Strong></Text> },
       {
         key: 'status',
         content: (
@@ -258,7 +259,7 @@ const ProjectDashboard = () => {
               onClick={() => handleCreateFix(iss.issueKey, iss.missingControls[0])}
               isDisabled={busy}
             >
-              Fix {iss.issueKey}: {iss.missingControls[0].name}
+              Create sub-task for {iss.issueKey}: {iss.missingControls[0].name}
             </Button>
           </Stack>
         ) : (
@@ -290,8 +291,9 @@ const ProjectDashboard = () => {
             appearance="default"
             onClick={() => {
               const v = fixVersionInput.trim();
-              setActiveFixVersion(v);
-              loadDashboard(v);
+              // A new filter reloads through the effect; the same one is a manual rescan.
+              if (v === activeFixVersion) loadDashboard(v);
+              else setActiveFixVersion(v);
             }}
             isDisabled={busy}
           >

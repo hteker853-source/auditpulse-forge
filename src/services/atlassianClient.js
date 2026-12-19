@@ -1041,11 +1041,14 @@ export async function loadDemoScenario(projectKey) {
     const issue = await fetchIssue(client, key);
     if (!isNew && extractAdfText(issue.fields.description) !== extractAdfText(adf(it.d))) continue;
     const fingerprint = changeFingerprint(issue);
+    // Sample signatures are bound to the procedure version too, so editing a sample SOP voids them like real ones.
+    const linked = await fetchLinkedPages(client, key, origin);
+    const sopSnapshot = sopSnapshotFor(linked.filter((p) => (p.labels || []).some((l) => SOP_LABELS.includes(String(l).toLowerCase()))));
     const now = Date.now();
     const rec = (type, who, extra, minsAgo) => ({
       id: crypto.randomUUID(), type, verdict: 'PASS', safetyClass: '', downgradeApproved: false, evidenceRef: '',
       approverId: who.id, approverName: who.name, note: 'Sample record loaded by AuditPulse demo scenario.',
-      fingerprint, timestamp: new Date(now - minsAgo * 60000).toISOString(), demo: true, ...extra,
+      fingerprint, timestamp: new Date(now - minsAgo * 60000).toISOString(), demo: true, v: 3, sopSnapshot, assigneeAtSign: issue.fields.assignee?.accountId || null, reporterAtSign: issue.fields.reporter?.accountId || null, ...extra,
     });
     const records = [];
     if (it.steps.includes('risk')) records.push(rec('risk_classification', DEMO_REVIEWERS.risk, { safetyClass: it.cls, note: `Classified ${it.cls} after hazard analysis (sample).` }, 300));

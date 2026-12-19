@@ -106,7 +106,7 @@ resolver.define('saveProjectConfig', async ({ context, payload }) => {
   }
   const threshold = clampThreshold(payload?.releaseGateThreshold);
   await setThreshold(projectKey, threshold);
-  return auditProject(projectKey);
+  return auditProject(projectKey, { fixVersion: payload?.fixVersion || '' });
 });
 
 resolver.define('getMacroMatrix', async ({ payload }) => {

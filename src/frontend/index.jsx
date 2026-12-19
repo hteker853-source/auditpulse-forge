@@ -1,6 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import ForgeReconciler, {
-  Badge,
   Box,
   Button,
   ButtonGroup,
@@ -147,7 +146,7 @@ const App = () => {
     setNotice('');
     try {
       const updated = await invoke('linkSop', { sopUrl: page.url, sopTitle: page.title });
-      setAudit((prev) => ({ ...updated, isAdmin: prev?.isAdmin }));
+      setAudit((prev) => ({ ...updated, isAdmin: prev?.isAdmin, currentUserAccountId: prev?.currentUserAccountId }));
       setSopModalOpen(false);
       setNotice(`Linked "${page.title}" — readiness score updated to ${updated.score}/100.`);
     } catch (e) {
@@ -187,7 +186,7 @@ const App = () => {
         evidenceRef: evidenceRef.trim(),
         reviewed: { fingerprint: audit.fingerprint, sopSnapshot: audit.sopSnapshot },
       });
-      setAudit((prev) => ({ ...updated, isAdmin: prev?.isAdmin }));
+      setAudit((prev) => ({ ...updated, isAdmin: prev?.isAdmin, currentUserAccountId: prev?.currentUserAccountId }));
       setSignoffModalOpen(false);
       setSignoffNote('');
       setEvidenceRef('');
@@ -237,7 +236,7 @@ const App = () => {
         justification: bgNote.trim(),
         reviewed: { fingerprint: audit.fingerprint, sopSnapshot: audit.sopSnapshot },
       });
-      setAudit((prev) => ({ ...updated, isAdmin: prev?.isAdmin ?? true }));
+      setAudit((prev) => ({ ...updated, isAdmin: prev?.isAdmin ?? true, currentUserAccountId: prev?.currentUserAccountId }));
       setBgModalOpen(false);
       setBgNote('');
       setNotice('Emergency break-glass override sealed into the audit chain (24h TTL). Transition is now unblocked; post-release remediation remains required.');
@@ -333,7 +332,7 @@ const App = () => {
                   onClick={() => handleCreateRemediation(c)}
                   isDisabled={busy}
                 >
-                  Sub-task: {c.name}
+                  Create sub-task: {c.name}
                 </Button>
               </Stack>
             )}
@@ -382,7 +381,7 @@ const App = () => {
             <Inline space="space.100" alignBlock="center">
               <Text><Strong>{audit.score} / 100</Strong></Text>
               {audit.missingControls.length > 0 && (
-                <Badge appearance="important">{audit.missingControls.length} gaps</Badge>
+                <Lozenge appearance="removed">{`${audit.missingControls.length} ${audit.missingControls.length === 1 ? 'gap' : 'gaps'}`}</Lozenge>
               )}
             </Inline>
           </Inline>
@@ -424,7 +423,7 @@ const App = () => {
             };
             const primaryIsSop = nextGap?.remediationType === 'sop';
             const needsIndependentReviewer = nextGap?.id === 'peer_review' || nextGap?.id === 'qa_verification';
-            const isAssignee = Boolean(audit.assigneeAccountId && audit.currentUserAccountId && audit.assigneeAccountId === audit.currentUserAccountId);
+            const isAssignee = Boolean(audit.assigneeId && audit.currentUserAccountId && audit.assigneeId === audit.currentUserAccountId);
             const primaryIsSign = nextGap?.remediationType === 'signoff' && !(needsIndependentReviewer && isAssignee);
             return (
               <Stack space="space.100">
@@ -520,8 +519,11 @@ const App = () => {
             {(showAllHistory ? [...audit.signoffs].reverse() : audit.signoffs.slice(-6).reverse()).map((r) => {
               const fpOk = r.fingerprint?.startsWith('c2:') ? r.fingerprint === audit.fingerprint : r.fingerprint === audit.legacyFingerprint || (r.fingerprint?.length === 16 && audit.legacyFingerprint?.startsWith(r.fingerprint));
               const sopOk = r.v < 3 || r.sopSnapshot === undefined || r.sopSnapshot === audit.sopSnapshot;
-              const stateTag = !fpOk ? 'VOID (edited)' : !sopOk ? 'VOID (SOP updated)' : r.verdict;
-              const stateApp = !fpOk || !sopOk ? 'moved' : r.verdict === 'PASS' ? 'success' : 'removed';
+              const superseded = audit.signoffs.slice(audit.signoffs.indexOf(r) + 1).some((later) => later.type === r.type);
+              const selfSigned = r.type !== 'risk_classification' && r.type !== 'break_glass' && r.approverId && (r.approverId === audit.assigneeId || r.approverId === r.assigneeAtSign);
+              const dead = !fpOk ? 'VOID (edited)' : !sopOk ? 'VOID (SOP updated)' : superseded ? 'SUPERSEDED' : selfSigned ? 'NOT COUNTED (assignee)' : '';
+              const stateTag = dead || r.verdict;
+              const stateApp = dead ? 'moved' : r.verdict === 'PASS' ? 'success' : 'removed';
               return (
                 <Inline key={r.id || r.timestamp} space="space.100" alignBlock="center" shouldWrap>
                   <Lozenge appearance={stateApp}>{stateTag}</Lozenge>
@@ -589,7 +591,7 @@ const App = () => {
                         <Inline spread="space-between" alignBlock="center" shouldWrap>
                           <Text><Strong>{p.title}</Strong></Text>
                           <Button appearance="primary" spacing="compact" onClick={() => handleLinkSop(p)} isDisabled={busy}>
-                            {`Link ${p.title}`}
+                            {`Link ${String(p.title).split(':')[0].slice(0, 40)}`}
                           </Button>
                         </Inline>
                       </Box>
