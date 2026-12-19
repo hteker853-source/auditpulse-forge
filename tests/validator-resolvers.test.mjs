@@ -73,3 +73,13 @@ test('validator allows transition when a valid break-glass override is sealed fo
   const out = await v.validateReleaseTransition({ issue: { key: 'MVD-1' } });
   assert.equal(out.result, true);
 });
+
+test('panel getIssueAudit and releaseGateValidator report the exact same score for the same issue', async () => {
+  on('GET', /\/properties\/auditpulse\.signoffs$/, () => json(404, {}));
+  on('GET', /\/mypermissions\?/, () => json(200, { permissions: { ADMINISTER_PROJECTS: { havePermission: false } } }));
+  const panelOut = await r.handler.getIssueAudit({ context: { extension: { issue: { key: 'MVD-1' } } }, payload: {} });
+  const gateOut = await v.validateReleaseTransition({ issue: { key: 'MVD-1' } });
+  assert.equal(gateOut.result, false);
+  assert.ok(typeof panelOut.score === 'number');
+  assert.match(gateOut.errorMessage, new RegExp(`\\(${panelOut.score}/100\\)`), `Validator message "${gateOut.errorMessage}" must report panel score (${panelOut.score}/100)`);
+});

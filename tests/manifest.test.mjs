@@ -16,3 +16,13 @@ test('the app declares no external egress and no delete/admin scopes', () => {
   assert.doesNotMatch(manifest, /external:\s*\n\s*fetch/);
   assert.doesNotMatch(manifest, /delete:|manage:|admin:/i);
 });
+
+test('single issue panel and single complianceEngine score source prevent duplicate panels or divergent scores', () => {
+  const issuePanels = [...manifest.matchAll(/jira:issuePanel:/g)];
+  assert.equal(issuePanels.length, 1, 'manifest.yml must declare exactly one jira:issuePanel section');
+  const panelKeys = [...manifest.matchAll(/key:\s*auditpulse-issue-panel/g)];
+  assert.equal(panelKeys.length, 1, 'manifest.yml must declare auditpulse-issue-panel exactly once');
+  const clientSrc = readFileSync(new URL('../src/services/atlassianClient.js', import.meta.url), 'utf8');
+  const evalCalls = [...clientSrc.matchAll(/evaluateIssue\(/g)];
+  assert.equal(evalCalls.length, 1, 'atlassianClient.js must have a single evaluateIssue() call site');
+});
