@@ -6,7 +6,7 @@
  * write "QA passed". They are surfaced to reviewers as unverified mentions only.
  *
  * Evidence sources that count:
- *   - sign-off records written by the app to Forge storage (approver accountId, verdict, time,
+ *   - sign-off records written by the app to HMAC-sealed Jira issue properties (approver accountId, verdict, time,
  *     and a fingerprint of the change that was reviewed);
  *   - Confluence pages linked to the issue, on the same site, carrying an approved-SOP label.
  */
@@ -55,10 +55,10 @@ const day = (iso) => String(iso || '').slice(0, 10);
 export function resolveSafetyClass(signoffs = [], labels = []) {
   let current = null;
   for (const r of signoffs) {
-    if (r.type !== 'risk_classification' || !rank(r.safetyClass)) continue;
+    if (r.type !== 'risk_classification' || (r.verdict && r.verdict !== 'PASS') || !rank(r.safetyClass)) continue;
     if (rank(r.safetyClass) >= rank(current) || r.downgradeApproved === true) current = r.safetyClass;
   }
-  const downgraded = signoffs.some((r) => r.downgradeApproved === true);
+  const downgraded = signoffs.some((r) => r.type === 'risk_classification' && (!r.verdict || r.verdict === 'PASS') && r.downgradeApproved === true);
   if (!downgraded) {
     for (const l of labels) {
       const m = String(l).toLowerCase().match(/^class-([abc])$/);
@@ -229,7 +229,7 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
   const bg = latest(signoffs, 'break_glass');
   const bgTs = bg?.timestamp ? Date.parse(bg.timestamp) : NaN;
   const bgAgeMs = Number.isFinite(bgTs) ? Date.now() - bgTs : NaN;
-  const bgExpired = Boolean(bg && Number.isFinite(bgAgeMs) && bgAgeMs > BREAK_GLASS_TTL_MS);
+  const bgExpired = Boolean(bg && (!Number.isFinite(bgAgeMs) || bgAgeMs < 0 || bgAgeMs > BREAK_GLASS_TTL_MS));
   const bgNotSelf = Boolean(bg && assigneeId && bg.approverId !== assigneeId && (!bg.assigneeAtSign || bg.approverId !== bg.assigneeAtSign));
   const bgSopOk = Boolean(bg && (bg.v < 3 || bg.sopSnapshot === undefined || bg.sopSnapshot === currentSopSnapshot));
   const breakGlassActive = Boolean(

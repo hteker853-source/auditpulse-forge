@@ -283,7 +283,7 @@ const App = () => {
         key: 'status',
         content: (
           <Lozenge appearance={c.passed ? 'success' : 'removed'} isBold>
-            {c.passed ? 'PASS' : c.sodViolation ? 'Self-review blocked' : 'MISSING'}
+            {c.passed ? 'PASS' : c.sodViolation ? 'Self-review blocked' : /\bFAILED\b/.test(c.evidence || '') ? 'FAILED' : 'MISSING'}
           </Lozenge>
         ),
       },

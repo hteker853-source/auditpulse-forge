@@ -409,14 +409,33 @@ const ProjectDashboard = () => {
         <TabPanel>
           <Box paddingBlockStart="space.200">
             {summary.issues.length === 0 ? (
-              <SectionMessage appearance="information" title="No Auditable Issues Found">
-                <Stack space="space.100">
-                  <Text>Start in three steps: 1. Load the sample scenario (or create a Jira issue). 2. Assign a change to someone, link an approved Confluence procedure. 3. Have a second person record the sign-offs; the assignee cannot sign their own change.</Text>
-                  <Button appearance="primary" onClick={handleLoadDemo} isDisabled={busy || !isAdmin || spaces.length === 0}>Load sample MedVantage scenario</Button>
-                  {!isAdmin ? <Text>Only Jira Project Administrators can load the sample scenario.</Text> : null}
-                  {spaces.length === 0 ? <Text>Create at least one Confluence space on this site first so sample SOP procedures can be published.</Text> : null}
-                </Stack>
-              </SectionMessage>
+              activeFixVersion ? (
+                <SectionMessage appearance="information" title={`No issues match release "${activeFixVersion}"`}>
+                  <Stack space="space.100">
+                    <Text>No Jira changes in this project carry fixVersion "{activeFixVersion}". Clear the release filter to view all project changes.</Text>
+                    <Button
+                      appearance="primary"
+                      onClick={() => {
+                        setFixVersionInput('');
+                        setActiveFixVersion('');
+                        loadData('');
+                      }}
+                      isDisabled={busy}
+                    >
+                      Clear Release Filter
+                    </Button>
+                  </Stack>
+                </SectionMessage>
+              ) : (
+                <SectionMessage appearance="information" title="No Auditable Issues Found">
+                  <Stack space="space.100">
+                    <Text>Start in three steps: 1. Load the sample scenario (or create a Jira issue). 2. Assign a change to someone, link an approved Confluence procedure. 3. Have a second person record the sign-offs; the assignee cannot sign their own change.</Text>
+                    <Button appearance="primary" onClick={handleLoadDemo} isDisabled={busy || !isAdmin || spaces.length === 0}>Load sample MedVantage scenario</Button>
+                    {!isAdmin ? <Text>Only Jira Project Administrators can load the sample scenario.</Text> : null}
+                    {spaces.length === 0 ? <Text>Create at least one Confluence space on this site first so sample SOP procedures can be published.</Text> : null}
+                  </Stack>
+                </SectionMessage>
+              )
             ) : (
               <Stack space="space.150">
                 <Inline spread="space-between" alignBlock="center" shouldWrap>

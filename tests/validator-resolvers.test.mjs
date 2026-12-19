@@ -186,3 +186,43 @@ test('safety class source is signed risk_classification (then class-[abc] label,
   assert.equal(audit.grade, 'AUDIT_READY');
   assert.equal(audit.missingControls.length, 0);
 });
+
+test('validator (useAsApp=true) does not issue redundant double Confluence calls on a genuinely missing 404 SOP page', async () => {
+  reset();
+  let pageCalls = 0;
+  on('GET', /\/serverInfo$/, () => json(200, { baseUrl: 'https://x.atlassian.net' }));
+  on('GET', /\/issue\/MVD-1\?fields=/, () => json(200, ISSUE));
+  on('GET', /\/issue\/MVD-1\/remotelink/, () => json(200, [{ object: { url: 'https://x.atlassian.net/wiki/spaces/MED/pages/99999/Deleted', title: 'Deleted' } }]));
+  on('GET', /\/properties\/auditpulse\.signoffs$/, () => json(404, {}));
+  on('GET', /\/wiki\/api\/v2\/pages\/99999$/, () => { pageCalls++; return json(404, {}); });
+  on('GET', /\/wiki\/api\/v2\/pages\/99999\/labels$/, () => json(404, {}));
+  await v.validateReleaseTransition({ issue: { key: 'MVD-1' } });
+  assert.equal(pageCalls, 1, 'asApp validator must not retry a 404 page a second time as asApp');
+});
+
+test('resolveSafetyClass ignores FAIL risk_classification verdicts and break-glass fails closed on malformed NaN timestamp', async () => {
+  const { evaluateIssue, resolveSafetyClass, changeFingerprint } = await import('../src/services/complianceEngine.js');
+  const issue = { ...ISSUE, fields: { ...ISSUE.fields, labels: ['class-c'], assignee: { accountId: 'dev-1' } } };
+  const fp = changeFingerprint(issue);
+  const failDowngrade = [{ id: '1', type: 'risk_classification', verdict: 'FAIL', safetyClass: 'CLASS A', downgradeApproved: true, approverId: 'admin-1', fingerprint: fp, timestamp: new Date().toISOString(), v: 3, sopSnapshot: '' }];
+  assert.equal(resolveSafetyClass(failDowngrade, ['class-c']), 'CLASS C');
+  const badBg = [{ id: '2', type: 'break_glass', verdict: 'OVERRIDE', approverId: 'admin-1', approverName: 'Admin', note: 'x'.repeat(40), fingerprint: fp, timestamp: 'not-a-valid-date', v: 3, assigneeAtSign: 'dev-1', sopSnapshot: '' }];
+  const audit = evaluateIssue({ issue, signoffs: badBg, linkedPages: [], threshold: 100 });
+  assert.equal(audit.breakGlassActive, false, 'Malformed NaN break-glass timestamp must fail closed');
+});
+
+test('recordBreakGlass rejects unassigned issues so an unusable override is never written', async () => {
+  on('GET', /\/myself$/, () => json(200, { accountId: 'admin-1', displayName: 'Admin' }));
+  on('GET', /\/mypermissions\?/, () => json(200, { permissions: { ADMINISTER_PROJECTS: { havePermission: true } } }));
+  await assert.rejects(
+    r.handler.recordBreakGlass({ context: { extension: { issue: { key: 'MVD-1' } } }, payload: { justification: 'SEV-1 urgent hotfix with post-release verification tracked in MVD-99.' } }),
+    /Assign the issue/
+  );
+});
+
+test('linkSop rejects same-origin non-Confluence URLs (e.g., Jira issue links)', async () => {
+  await assert.rejects(
+    r.handler.linkSop({ context: { extension: { issue: { key: 'MVD-1' } } }, payload: { sopUrl: 'https://x.atlassian.net/browse/MVD-2', sopTitle: 'Not a Confluence page' } }),
+    /Confluence page/
+  );
+});

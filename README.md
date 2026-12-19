@@ -86,9 +86,9 @@ Rovo chat in Jira, agent answering for the sample project (screenshot from the l
 
 Video script and what is real footage vs typeset: [docs/video_script.md](docs/video_script.md). Marketplace-readiness drafts: [docs/PRIVACY.md](docs/PRIVACY.md), [docs/SUPPORT.md](docs/SUPPORT.md).
 
-Verified live on a Forge demo site (Jira + Confluence installed): the `AuditPulse Compliance Auditor` agent answers in Rovo chat by calling the project-readiness action, and an external MCP client completed OAuth against `https://mcp.atlassian.com/forge/<appId>`, listed the five tools and called `evaluate-project-readiness`; it returned the same 3 ready / 3 needs-evidence / 2 blocked as the dashboard. Honest history: our first external runs returned empty tool lists and then all-blocked numbers, because sign-offs lived in per-installation Forge storage and the call was routed through the Confluence installation; moving them to sealed issue properties fixed it. A clean single session now calls all five tools (`docs/evidence/transcript_clean_run.txt`). A site admin must first enable *Connected apps → AuditPulse → Expose tools to MCP-compatible apps* (per installation).
+Verified live on a Forge demo site (Jira + Confluence installed): the `AuditPulse Compliance Auditor` agent answers in Rovo chat by calling the project-readiness action, and an external MCP client completed OAuth against `https://mcp.atlassian.com/forge/<appId>`, listed the tools and called `evaluate-project-readiness`; it returned the same 3 ready / 3 needs-evidence / 2 blocked as the dashboard. Honest history: our first external runs returned empty tool lists and then all-blocked numbers, because sign-offs lived in per-installation Forge storage and the call was routed through the Confluence installation; moving them to sealed issue properties fixed it. The recorded single-session MCP transcript (`docs/evidence/transcript_clean_run.txt`) calls the four core tools (`evaluate-issue-compliance`, `evaluate-project-readiness`, `create-evidence-subtask`, `generate-audit-pack`); the fifth tool (`suggest-approved-sops`) was added subsequently and verified with unit tests. A site admin must first enable *Connected apps → AuditPulse → Expose tools to MCP-compatible apps* (per installation).
 
-The same five actions are exposed to a Rovo agent (`rovo:agent`) and as an MCP server (`rovo:mcp`): evaluate an issue, evaluate a project, create remediation sub-tasks, publish the evidence pack. **None of them can sign anything.** An assistant can tell you what is missing; only a person can attest to it. See [SKILL.md](SKILL.md).
+The same five actions are exposed to a Rovo agent (`rovo:agent`) and as an MCP server (`rovo:mcp`): evaluate an issue, evaluate a project, suggest approved Confluence SOPs, create remediation sub-tasks, and publish the evidence pack. **None of them can sign anything.** An assistant can tell you what is missing; only a person can attest to it. See [SKILL.md](SKILL.md).
 
 ## Architecture
 
@@ -126,7 +126,7 @@ The engine (`src/services/complianceEngine.js`) is a pure function with no LLM a
 2. In Confluence, create a page for a procedure and add the label `approved-sop`.
 3. In Jira, open an issue, choose **Apps → AuditPulse Compliance**, and link the procedure.
 4. Assign the issue to someone else, then record risk classification, peer review and QA.
-5. Add the **AuditPulse release gate** validator to your *Done* transition (Space settings → Workflows) and try to move an incomplete issue.
+5. Add the **AuditPulse release gate** validator to your *Done* transition (**Project Settings → Workflows**) and try to move an incomplete issue.
 
 A free Jira developer site has room for the two or three users needed to see the independence rules.
 
@@ -134,7 +134,7 @@ A free Jira developer site has room for the two or three users needed to see the
 
 ```bash
 npm install
-npm test                      # 79 tests (Node >= 22): engine, seal/HKDF chain, shared threshold, 404 anchor, EDIT_ISSUES, break-glass TTL, Jira-only reviewer SOP fallback, safety-class alignment, client, Rovo/MCP handlers, validator, resolvers, retry, manifest
+npm test                      # 83 tests (Node >= 22): engine, seal/HKDF chain, shared threshold, 404 anchor, EDIT_ISSUES, break-glass TTL/NaN/unassigned, Jira-only reviewer SOP fallback, safety-class PASS/alignment, Confluence URL validation, client, Rovo/MCP handlers, validator, resolvers, retry, manifest
 forge deploy -e development
 forge install -e development  # once for Jira, once for Confluence
 ```

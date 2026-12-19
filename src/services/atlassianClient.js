@@ -233,11 +233,12 @@ export function samesitePageId(url, origin) {
  * when the viewing Jira user lacks a Confluence seat or space read permission (HTTP 401/403/404),
  * so the issue panel and sign-off sopSnapshot always match the asApp() workflow release gate.
  */
-async function fetchLinkedPages(client, issueKey, origin) {
+async function fetchLinkedPages(client, issueKey, origin, useAsApp = false) {
   const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`);
   if (!res.ok) throw new Error(`Cannot read links of ${issueKey}: ${res.status}`);
   const ids = [...new Set((await res.json()).map((l) => samesitePageId(l?.object?.url, origin)).filter(Boolean))];
-  const appClient = withRetry(api.asApp());
+  const appClient = useAsApp ? null : withRetry(api.asApp());
+  const isAuthOrHidden = (r) => !r || r.status === 401 || r.status === 403 || r.status === 404;
   const pages = await mapLimit(ids.slice(0, 20), 4, async (id) => {
     let pageRes = null;
     let labelRes = null;
@@ -250,13 +251,13 @@ async function fetchLinkedPages(client, issueKey, origin) {
       pageRes = null;
       labelRes = null;
     }
-    if (!pageRes?.ok || !labelRes?.ok) {
+    if (appClient && (isAuthOrHidden(pageRes) || isAuthOrHidden(labelRes))) {
       [pageRes, labelRes] = await Promise.all([
         appClient.requestConfluence(route`/wiki/api/v2/pages/${id}`),
         appClient.requestConfluence(route`/wiki/api/v2/pages/${id}/labels`),
       ]);
     }
-    if (!pageRes.ok || !labelRes.ok) return null;
+    if (!pageRes?.ok || !labelRes?.ok) return null;
     const page = await pageRes.json();
     if (page.status !== 'current') return null;
     return {
@@ -270,10 +271,10 @@ async function fetchLinkedPages(client, issueKey, origin) {
   return pages.filter(Boolean);
 }
 
-async function evaluateFetched(client, issue, origin, threshold) {
+async function evaluateFetched(client, issue, origin, threshold, useAsApp = false) {
   const [chain, linkedPages] = await Promise.all([
     readSignoffs(issue.key, origin),
-    fetchLinkedPages(client, issue.key, origin),
+    fetchLinkedPages(client, issue.key, origin, useAsApp),
   ]);
   const audit = evaluateIssue({ issue, signoffs: chain.records, linkedPages, threshold });
   return chain.broken ? { ...audit, chainBroken: true } : audit;
@@ -291,7 +292,7 @@ export async function auditSingleIssue(rawIssueKey, { useAsApp = false } = {}) {
   const client = getClient(useAsApp);
   const [issue, origin] = await Promise.all([fetchIssue(client, issueKey), siteOrigin(client)]);
   const threshold = await getThreshold(issue.fields.project.key);
-  return evaluateFetched(client, issue, origin, threshold);
+  return evaluateFetched(client, issue, origin, threshold, useAsApp);
 }
 
 /**
@@ -363,6 +364,9 @@ export async function linkSopToIssue(rawIssueKey, sopUrl, sopTitle, { useAsApp =
     throw new Error('Only HTTPS Confluence pages on this Atlassian site can be linked as SOPs.');
   }
   const cleanUrl = parsed.toString();
+  if (origin && !samesitePageId(cleanUrl, origin)) {
+    throw new Error('SOP link must point to a Confluence page (/wiki/.../pages/<id>) on this Atlassian site.');
+  }
   const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
@@ -414,6 +418,9 @@ export async function recordEvidenceSignoff(rawIssueKey, evidenceType, note, { s
   if (evidenceType === 'risk_classification') {
     const current = resolveSafetyClass(existing, issue.fields.labels);
     if (current && SAFETY_CLASSES.indexOf(safetyClass) < SAFETY_CLASSES.indexOf(current)) {
+      if (issue.fields.assignee?.accountId && issue.fields.assignee.accountId === user.accountId) {
+        throw new Error('Segregation of duties: the assignee cannot lower the safety class on their own change.');
+      }
       if (!(await checkProjectAdmin(issue.fields.project.key))) {
         throw new Error(`Only a project administrator can lower the safety class from ${current} to ${safetyClass}.`);
       }
@@ -483,7 +490,10 @@ export async function recordBreakGlassOverride(rawIssueKey, justification) {
   if (!(await checkProjectAdmin(issue.fields.project.key))) {
     throw new Error('Only a Jira Project Administrator can authorize an emergency break-glass override.');
   }
-  if (issue.fields.assignee?.accountId && issue.fields.assignee.accountId === user.accountId) {
+  if (!issue.fields.assignee?.accountId) {
+    throw new Error('Assign the issue to a developer before authorizing a break-glass override so independence can be verified.');
+  }
+  if (issue.fields.assignee.accountId === user.accountId) {
     throw new Error('Segregation of duties: an administrator cannot authorize a break-glass override on their own assigned issue.');
   }
 
