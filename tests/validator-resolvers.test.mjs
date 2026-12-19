@@ -83,3 +83,72 @@ test('panel getIssueAudit and releaseGateValidator report the exact same score f
   assert.ok(typeof panelOut.score === 'number');
   assert.match(gateOut.errorMessage, new RegExp(`\\(${panelOut.score}/100\\)`), `Validator message "${gateOut.errorMessage}" must report panel score (${panelOut.score}/100)`);
 });
+
+test('Jira-only reviewer without Confluence access sees the same SOP, valid sign-offs (80/100), and passes gate after signing Peer Review', async () => {
+  const { sealChain } = await import('../src/services/seal.js');
+  const { changeFingerprint } = await import('../src/services/complianceEngine.js');
+  reset();
+  const med2 = {
+    key: 'MED-2',
+    fields: {
+      summary: 'Upgrade TLS 1.3 cipher suite',
+      description: 'Detailed regulatory change justification exceeding sixty characters to satisfy SOC 2 CC8.1 and ISO 27001 A.8.32.',
+      status: { name: 'Backlog' },
+      labels: ['class-b'],
+      attachment: [],
+      project: { key: 'MED' },
+      assignee: { accountId: 'dev-1', displayName: 'Developer' },
+      reporter: { accountId: 'owner-1', displayName: 'Owner' },
+      issuetype: { name: 'Task' },
+    },
+  };
+  const fp = changeFingerprint(med2);
+  let storedRecords = sealChain('MED-2', [
+    {
+      id: 'r1', type: 'risk_classification', verdict: 'PASS', safetyClass: 'CLASS B', downgradeApproved: false,
+      evidenceRef: '', approverId: 'owner-1', approverName: 'Owner', note: 'Assessed as Class B.',
+      fingerprint: fp, timestamp: new Date().toISOString(), v: 3, assigneeAtSign: 'dev-1', reporterAtSign: 'owner-1', sopSnapshot: '524289:v1',
+    },
+    {
+      id: 'r2', type: 'qa_verification', verdict: 'PASS', safetyClass: '', downgradeApproved: false,
+      evidenceRef: 'TLS-SCAN-2026', approverId: 'owner-1', approverName: 'Owner', note: 'TLS 1.3 scan passed.',
+      fingerprint: fp, timestamp: new Date().toISOString(), v: 3, assigneeAtSign: 'dev-1', reporterAtSign: 'owner-1', sopSnapshot: '524289:v1',
+    },
+  ], process.env.AUDITPULSE_SIGNING_KEY, 'k1', 'https://x.atlassian.net');
+
+  on('GET', /\/serverInfo$/, () => json(200, { baseUrl: 'https://x.atlassian.net' }));
+  on('GET', /\/myself$/, () => json(200, { accountId: 'reviewer-2', displayName: 'Second Signer' }));
+  on('GET', /\/mypermissions\?/, () => json(200, { permissions: { EDIT_ISSUES: { havePermission: true }, ADMINISTER_PROJECTS: { havePermission: false } } }));
+  on('GET', /\/issue\/MED-2\?fields=/, () => json(200, med2));
+  on('GET', /\/issue\/MED-2\/remotelink/, () => json(200, [{ object: { url: 'https://x.atlassian.net/wiki/spaces/MEDCOMP/pages/524289/SOP-SEC-008', title: 'SOP-SEC-008' } }]));
+  on('GET', /\/properties\/auditpulse\.signoffs$/, () => json(200, { value: { records: storedRecords } }));
+  on('PUT', /\/properties\/auditpulse\.signoffs$/, (_p, opts) => { storedRecords = JSON.parse(opts.body).records; return json(200, {}); });
+  on('POST', /\/issue\/MED-2\/comment$/, () => json(201, { id: 'c1' }));
+  // Simulate Jira-only reviewer: asUser Confluence calls return 403/404, while asApp succeeds
+  on('GET', /\/wiki\/api\/v2\/pages\/524289\/labels$/, (_p, _o, who) =>
+    who === 'user' ? json(403, {}) : json(200, { results: [{ name: 'approved-sop' }] })
+  );
+  on('GET', /\/wiki\/api\/v2\/pages\/524289$/, (_p, _o, who) =>
+    who === 'user' ? json(404, {}) : json(200, { id: '524289', title: 'SOP-SEC-008', status: 'current', version: { number: 1 }, _links: { webui: '/spaces/MEDCOMP/pages/524289' } })
+  );
+
+  // Before Peer Review: panel (asUser) and gate (asApp) both see 80/100 and ONLY Independent Peer Review missing
+  const panelBefore = await r.handler.getIssueAudit({ context: { extension: { issue: { key: 'MED-2' } }, accountId: 'reviewer-2' }, payload: {} });
+  const gateBefore = await v.validateReleaseTransition({ issue: { key: 'MED-2' } });
+  assert.equal(panelBefore.score, 80);
+  assert.deepEqual(panelBefore.missingControls.map((c) => c.name), ['Independent Peer Review']);
+  assert.equal(gateBefore.result, false);
+  assert.match(gateBefore.errorMessage, /\(80\/100\)/);
+
+  // Second reviewer signs Independent Peer Review -> binds sopSnapshot 524289:v1 -> 100/100 -> gate allows Done
+  const afterSign = await r.handler.recordSignoff({
+    context: { extension: { issue: { key: 'MED-2' } }, accountId: 'reviewer-2' },
+    payload: { evidenceType: 'peer_review', verdict: 'PASS', note: 'Verified TLS 1.3 cipher suite, SOP linkage, risk class, and QA scan.' },
+  });
+  assert.equal(afterSign.score, 100);
+  assert.equal(afterSign.grade, 'AUDIT_READY');
+  assert.equal(storedRecords.at(-1).sopSnapshot, '524289:v1');
+
+  const gateAfter = await v.validateReleaseTransition({ issue: { key: 'MED-2' } });
+  assert.equal(gateAfter.result, true);
+});

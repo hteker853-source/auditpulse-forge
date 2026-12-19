@@ -227,16 +227,35 @@ export function samesitePageId(url, origin) {
   }
 }
 
-/** Resolves linked pages in Confluence itself: the link title is never trusted. */
+/**
+ * Resolves linked pages in Confluence itself: the link title is never trusted.
+ * Falls back to asApp() for compliance metadata (id, title, version, labels — never body content)
+ * when the viewing Jira user lacks a Confluence seat or space read permission (HTTP 401/403/404),
+ * so the issue panel and sign-off sopSnapshot always match the asApp() workflow release gate.
+ */
 async function fetchLinkedPages(client, issueKey, origin) {
   const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`);
   if (!res.ok) throw new Error(`Cannot read links of ${issueKey}: ${res.status}`);
   const ids = [...new Set((await res.json()).map((l) => samesitePageId(l?.object?.url, origin)).filter(Boolean))];
+  const appClient = withRetry(api.asApp());
   const pages = await mapLimit(ids.slice(0, 20), 4, async (id) => {
-    const [pageRes, labelRes] = await Promise.all([
-      client.requestConfluence(route`/wiki/api/v2/pages/${id}`),
-      client.requestConfluence(route`/wiki/api/v2/pages/${id}/labels`),
-    ]);
+    let pageRes = null;
+    let labelRes = null;
+    try {
+      [pageRes, labelRes] = await Promise.all([
+        client.requestConfluence(route`/wiki/api/v2/pages/${id}`),
+        client.requestConfluence(route`/wiki/api/v2/pages/${id}/labels`),
+      ]);
+    } catch {
+      pageRes = null;
+      labelRes = null;
+    }
+    if (!pageRes?.ok || !labelRes?.ok) {
+      [pageRes, labelRes] = await Promise.all([
+        appClient.requestConfluence(route`/wiki/api/v2/pages/${id}`),
+        appClient.requestConfluence(route`/wiki/api/v2/pages/${id}/labels`),
+      ]);
+    }
     if (!pageRes.ok || !labelRes.ok) return null;
     const page = await pageRes.json();
     if (page.status !== 'current') return null;
