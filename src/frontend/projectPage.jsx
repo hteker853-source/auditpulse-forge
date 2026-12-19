@@ -7,6 +7,7 @@ import ForgeReconciler, {
   DynamicTable,
   Heading,
   Inline,
+  Label,
   Link,
   Lozenge,
   ProgressBar,
@@ -175,7 +176,7 @@ const ProjectDashboard = () => {
     }
   };
 
-  if (loading) {
+  if (loading && !summary) {
     return (
       <Box xcss={cardStyle}>
         <Inline space="space.150" alignBlock="center">
@@ -283,13 +284,16 @@ const ProjectDashboard = () => {
           <Text>Continuous regulatory evidence traceability for IEC 62304, ISO/IEC 27001:2022, and SOC 2 Type II.</Text>
         </Stack>
         <Inline space="space.100" alignBlock="end">
-          <Textfield
-            name="fixVersion"
-            label="Release / Fix Version (optional)"
-            placeholder="e.g. v2.4"
-            value={fixVersionInput}
-            onChange={(e) => setFixVersionInput(e.target.value)}
-          />
+          <Stack space="space.050">
+            <Label labelFor="release-filter">Release / Fix Version (optional)</Label>
+            <Textfield
+              name="fixVersion"
+              id="release-filter"
+              placeholder="e.g. v2.4"
+              value={fixVersionInput}
+              onChange={(e) => setFixVersionInput(e.target.value)}
+            />
+          </Stack>
           <Button
             appearance="default"
             onClick={() => {
@@ -377,8 +381,8 @@ const ProjectDashboard = () => {
           <Stack space="space.050">
             <Heading as="h2">Audit-Ready Changes</Heading>
             <Text><Strong>{summary.readyCount} / {summary.totalIssues}</Strong></Text>
-            <Lozenge appearance={summary.readyCount > 0 ? 'success' : 'default'}>
-              {summary.readyCount > 0 ? 'Verified' : 'None Ready'}
+            <Lozenge appearance={summary.releaseGatePassed ? 'success' : 'default'}>
+              {summary.releaseGatePassed ? 'All ready' : `${summary.totalIssues - summary.readyCount} not ready`}
             </Lozenge>
           </Stack>
         </Box>
@@ -418,7 +422,7 @@ const ProjectDashboard = () => {
                       onClick={() => {
                         setFixVersionInput('');
                         setActiveFixVersion('');
-                        loadData('');
+                        loadDashboard('');
                       }}
                       isDisabled={busy}
                     >
@@ -440,19 +444,22 @@ const ProjectDashboard = () => {
               <Stack space="space.150">
                 <Inline spread="space-between" alignBlock="center" shouldWrap>
                   <Box xcss={xcss({ width: '240px' })}>
-                    <Select
-                      label="Filter changes"
-                      value={statusFilter}
-                      onChange={(val) => setStatusFilter(val)}
-                      options={[
-                        { label: `All (${summary.totalIssues})`, value: 'ALL' },
-                        { label: `Blocked (${summary.blockedCount})`, value: 'BLOCKED' },
-                        { label: `Needs Evidence (${summary.needsEvidenceCount})`, value: 'NEEDS_EVIDENCE' },
-                        { label: `Audit Ready (${summary.readyCount})`, value: 'AUDIT_READY' },
-                        { label: 'Class C only', value: 'CLASS_C' },
-                        { label: `Break-Glass (${summary.breakGlassCount || 0})`, value: 'BREAK_GLASS' },
-                      ]}
-                    />
+                    <Stack space="space.050">
+                      <Label labelFor="status-filter">Filter changes</Label>
+                      <Select
+                        id="status-filter"
+                        value={statusFilter}
+                        onChange={(val) => setStatusFilter(val)}
+                        options={[
+                          { label: `All (${summary.totalIssues})`, value: 'ALL' },
+                          { label: `Blocked (${summary.blockedCount})`, value: 'BLOCKED' },
+                          { label: `Needs Evidence (${summary.needsEvidenceCount})`, value: 'NEEDS_EVIDENCE' },
+                          { label: `Audit Ready (${summary.readyCount})`, value: 'AUDIT_READY' },
+                          { label: 'Class C only', value: 'CLASS_C' },
+                          { label: `Break-Glass (${summary.breakGlassCount || 0})`, value: 'BREAK_GLASS' },
+                        ]}
+                      />
+                    </Stack>
                   </Box>
                   <Text>Showing {filteredIssues.length} of {summary.totalIssues} changes</Text>
                 </Inline>
@@ -487,12 +494,15 @@ const ProjectDashboard = () => {
           <Box paddingBlockStart="space.200" xcss={cardStyle}>
             <Stack space="space.200">
               <Heading as="h2">Confluence Audit Evidence Pack Publisher</Heading>
-              <Select
-                label="Target Confluence Space"
-                value={selectedSpace}
-                onChange={(val) => setSelectedSpace(val)}
-                options={spaces}
-              />
+              <Stack space="space.050">
+                <Label labelFor="target-space">Target Confluence Space</Label>
+                <Select
+                  id="target-space"
+                  value={selectedSpace}
+                  onChange={(val) => setSelectedSpace(val)}
+                  options={spaces}
+                />
+              </Stack>
               <Button appearance="primary" onClick={handlePublishPack} isDisabled={busy || !isAdmin || spaces.length === 0}>
                 Generate &amp; Publish Audit Evidence Pack
               </Button>
@@ -516,13 +526,16 @@ const ProjectDashboard = () => {
                   : 'Read-only: Only Jira Project Administrators can change the Release Gate threshold.'}
               </Text>
               <Inline space="space.150" alignBlock="end">
-                <Textfield
-                  name="threshold"
-                  label="Score each change needs (85–100)"
-                  value={thresholdInput}
-                  onChange={(e) => setThresholdInput(e.target.value)}
-                  isDisabled={!isAdmin}
-                />
+                <Stack space="space.050">
+                  <Label labelFor="threshold">Score each change needs (85–100)</Label>
+                  <Textfield
+                    name="threshold"
+                    id="threshold"
+                    value={thresholdInput}
+                    onChange={(e) => setThresholdInput(e.target.value)}
+                    isDisabled={!isAdmin}
+                  />
+                </Stack>
                 <Button appearance="default" onClick={handleSaveThreshold} isDisabled={busy || !isAdmin}>
                   Save Threshold
                 </Button>

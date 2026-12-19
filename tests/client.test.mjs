@@ -7,16 +7,17 @@ const { client, mock } = await loadClient();
 const { on, json, reset, state } = mock;
 
 // A tiny fake Jira: one issue, one property store, a permission switch, a user.
-let props, perms, assignee;
+let props, perms, assignee, history;
 const ISSUE = () => ({ key: 'MVD-1', fields: { summary: 'Change X', description: null, status: { name: 'In Progress' }, labels: [], attachment: [], project: { key: 'MVD' }, assignee: assignee ? { accountId: assignee } : null } });
 beforeEach(() => {
-  reset(); globalThis.__kvsMock.clear(); props = null; perms = { ADMINISTER_PROJECTS: false, CREATE_ISSUES: true, EDIT_ISSUES: true }; assignee = 'u-dev'; state.user = { accountId: 'u-reviewer', displayName: 'Reviewer' };
+  reset(); globalThis.__kvsMock.clear(); props = null; perms = { ADMINISTER_PROJECTS: false, CREATE_ISSUES: true, EDIT_ISSUES: true }; assignee = 'u-dev'; history = []; state.user = { accountId: 'u-reviewer', displayName: 'Reviewer' };
   on('GET', /\/myself$/, () => json(200, state.user));
   on('GET', /\/serverInfo$/, () => json(200, { baseUrl: 'https://x.atlassian.net' }));
   on('GET', /\/issue\/MVD-1\/remotelink/, () => json(200, []));
   on('GET', /\/issue\/MVD-1\?fields=/, () => json(200, ISSUE()));
   on('GET', /\/issue\/MVD-1\/properties\/auditpulse\.signoffs$/, () => (props ? json(200, { value: props }) : json(404, {})));
   on('PUT', /\/issue\/MVD-1\/properties\/auditpulse\.signoffs$/, (p, o) => { props = JSON.parse(o.body); return json(200, {}); });
+  on('GET', /\/issue\/MVD-1\/changelog/, () => json(200, { values: history, isLast: true }));
   on('POST', /\/issue\/MVD-1\/comment$/, () => json(201, {}));
   on('GET', /\/mypermissions\?/, (p) => { const k = /permissions=(\w+)/.exec(p)[1]; return json(200, { permissions: { [k]: { havePermission: !!perms[k] } } }); });
 });
@@ -166,4 +167,44 @@ test('shared threshold: mirrors HMAC-sealed threshold to Jira anchor issue prope
   // Tampered anchor property is ignored (falls back to 100)
   projCfg.releaseGateThreshold = 85;
   assert.equal(await client.getThreshold('MVD'), 100);
+});
+
+test('an author cannot review their own change by reassigning it first', async () => {
+  history = [{ items: [{ field: 'assignee', from: 'u-reviewer', to: 'u-dev' }] }];
+  await assert.rejects(sign(), /assignee of this change earlier/);
+  assert.equal(props, null);
+  await sign('risk_classification', { safetyClass: 'CLASS B' });
+});
+
+test('concurrent sign-offs are serialised: both records survive', async () => {
+  await sign('risk_classification', { safetyClass: 'CLASS B' });
+  await Promise.all([sign(), sign('qa_verification', { evidenceRef: 'TR-1', verdict: 'FAIL' })]);
+  assert.deepEqual(props.records.map((r) => r.type).sort(), ['peer_review', 'qa_verification', 'risk_classification']);
+  assert.equal((await client.getIssueSignoffs('MVD-1')).length, 3);
+});
+
+test('a write that lands between save and re-read never erases the history', async () => {
+  await sign('qa_verification', { evidenceRef: 'TR-1', verdict: 'FAIL' });
+  const other = structuredClone(props);
+  state.handlers = state.handlers.filter((h) => h.method !== 'PUT');
+  on('PUT', /properties\/auditpulse\.signoffs$/, () => { props = structuredClone(other); return json(200, {}); });
+  await assert.rejects(sign(), /at the same moment/);
+  assert.equal(props.records[0].verdict, 'FAIL');
+});
+
+test('a hand-added remediation label does not hide a change from the project gate', async () => {
+  on('GET', /\/issue\/MVD-1\/properties\/auditpulse\.remediation$/, () => json(404, {}));
+  on('POST', /\/search\/jql$/, (p, o) => json(200, { issues: /ORDER BY key ASC/.test(o.body) ? [{ ...ISSUE(), fields: { ...ISSUE().fields, labels: ['auditpulse-remediation'] } }] : [] }));
+  const summary = await client.auditProject('MVD');
+  assert.equal(summary.totalIssues, 1);
+  assert.equal(summary.releaseGatePassed, false);
+});
+
+test('publishing to an unknown space fails instead of using another space', async () => {
+  perms.ADMINISTER_PROJECTS = true;
+  on('POST', /\/search\/jql$/, () => json(200, { issues: [] }));
+  on('GET', /\/wiki\/api\/v2\/spaces\?limit=25$/, () => json(200, { results: [{ id: '1', key: 'PUB', name: 'Public' }] }));
+  on('GET', /\/wiki\/api\/v2\/spaces\?keys=/, () => json(200, { results: [] }));
+  await assert.rejects(client.publishConfluenceAuditPack('MVD', 'SECRET'), /was not found/);
+  assert.equal(state.calls.some((c) => c.method === 'POST' && /\/wiki\/api\/v2\/pages$/.test(c.path)), false);
 });

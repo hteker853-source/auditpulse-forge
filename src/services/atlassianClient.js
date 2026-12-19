@@ -12,6 +12,7 @@ import {
   sopSnapshotFor,
   SOP_LABELS,
   SAFETY_CLASSES,
+  extractAdfText,
 } from './complianceEngine';
 
 const getClient = (useAsApp = false) => withRetry(useAsApp ? api.asApp() : api.asUser());
@@ -115,6 +116,54 @@ async function quarantine(issueKey, raw) {
   if (!put.ok) throw new Error(`The evidence history of ${issueKey} is broken and could not be quarantined (${put.status}); nothing was signed.`);
 }
 
+const LOCK_TRIES = 8;
+/** One writer per issue at a time (KVS create-if-absent with a TTL, so a crashed writer cannot block for long). */
+async function withIssueLock(issueKey, fn) {
+  const key = `audit:lock:${issueKey}`;
+  let locked = false;
+  for (let i = 0; i < LOCK_TRIES && !locked; i++) {
+    try {
+      await kvs.set(key, { at: Date.now() }, { keyPolicy: 'FAIL_IF_EXISTS', ttl: { value: 30, unit: 'SECONDS' } });
+      locked = true;
+    } catch (err) {
+      if (err?.code !== 'KEY_ALREADY_EXISTS' && !/already exists/i.test(String(err?.message))) throw err;
+      await new Promise((r) => setTimeout(r, 150 * (i + 1)));
+    }
+  }
+  if (!locked) throw new Error('Another sign-off is being written on this issue; please try again in a few seconds.');
+  try {
+    return await fn();
+  } finally {
+    await kvs.delete(key).catch(() => {});
+  }
+}
+
+/** Appends one record to the chain as it is now. The history is never replaced by an empty list. */
+async function appendRecord(issueKey, record, origin, canRestart) {
+  return withIssueLock(issueKey, async () => {
+    const chain = await readSignoffs(issueKey, origin);
+    if (chain.broken) {
+      if (!(await canRestart())) {
+        throw new Error('Evidence history of this issue is broken or tampered with. Only a Jira Project Administrator can inspect and restart the chain.');
+      }
+      if (chain.raw) await quarantine(issueKey, chain.raw);
+    }
+    let base = chain.records;
+    for (let attempt = 0; ; attempt++) {
+      await saveIssueSignoffs(issueKey, [...base, record], origin);
+      const after = await readSignoffs(issueKey, origin);
+      if (!after.broken && after.records.some((r) => r.id === record.id)) break;
+      // Retry only when nothing can be lost: either a verified newer chain, or the stored list is still a prefix of ours.
+      const onlyOurs = (after.raw || []).every((r, i) => base[i]?.seal === r.seal);
+      if (attempt >= 2 || (after.broken && !onlyOurs)) {
+        throw new Error('Another record was written at the same moment; nothing was overwritten. Please try again.');
+      }
+      if (!after.broken) base = after.records;
+    }
+    return chain.broken;
+  });
+}
+
 export async function saveIssueSignoffs(issueKey, records, siteId = '') {
   const resolvedSite = siteId || (records.some((r) => r?.v >= 3) ? await siteOrigin(withRetry(api.asApp())) : '');
   const sealed = sealChain(issueKey, records, sealKey(), currentKid(), resolvedSite);
@@ -130,8 +179,8 @@ export async function saveIssueSignoffs(issueKey, records, siteId = '') {
 }
 
 const CONFIG_PROP = 'auditpulse.projectConfig';
-const sealConfig = (projectKey, releaseGateThreshold) =>
-  crypto.createHmac('sha256', sealKey()).update(`cfg:${projectKey}:${releaseGateThreshold}`).digest('hex');
+const sealConfig = (projectKey, releaseGateThreshold, rev) =>
+  crypto.createHmac('sha256', sealKey()).update(`cfg:${projectKey}:${releaseGateThreshold}${rev ? `:${rev}` : ''}`).digest('hex');
 
 async function findProjectAnchorIssue(client, projectKey) {
   const res = await client.requestJira(route`/rest/api/3/search/jql`, {
@@ -159,9 +208,11 @@ export async function getThreshold(projectKey) {
         const val = (await res.json())?.value;
         const t = clampThreshold(val?.releaseGateThreshold);
         if (val?.seal && typeof val.seal === 'string' && /^[0-9a-f]{64}$/.test(val.seal)) {
-          const expected = sealConfig(projectKey, t);
-          if (crypto.timingSafeEqual(Buffer.from(val.seal, 'hex'), Buffer.from(expected, 'hex'))) {
-            await kvs.set(`audit:config:${projectKey}`, { releaseGateThreshold: t }).catch(() => {});
+          const rev = Number(val.rev) || 0;
+          const expected = sealConfig(projectKey, t, rev);
+          const known = Number((await kvs.get(`audit:config:${projectKey}`))?.rev) || 0;
+          if (rev >= known && crypto.timingSafeEqual(Buffer.from(val.seal, 'hex'), Buffer.from(expected, 'hex'))) {
+            await kvs.set(`audit:config:${projectKey}`, { releaseGateThreshold: t, rev }).catch(() => {});
             return t;
           }
         }
@@ -179,12 +230,13 @@ export async function getThreshold(projectKey) {
 
 export async function setThreshold(projectKey, releaseGateThreshold) {
   const t = clampThreshold(releaseGateThreshold);
-  await kvs.set(`audit:config:${projectKey}`, { releaseGateThreshold: t });
+  const rev = Date.now();
+  await kvs.set(`audit:config:${projectKey}`, { releaseGateThreshold: t, rev });
   try {
     const client = withRetry(api.asApp());
     const anchor = await findProjectAnchorIssue(client, projectKey);
     if (anchor) {
-      const body = { projectKey, releaseGateThreshold: t, seal: sealConfig(projectKey, t), updatedAt: new Date().toISOString() };
+      const body = { projectKey, releaseGateThreshold: t, rev, seal: sealConfig(projectKey, t, rev), updatedAt: new Date().toISOString() };
       await client.requestJira(route`/rest/api/3/issue/${anchor}/properties/${CONFIG_PROP}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -233,13 +285,13 @@ export function samesitePageId(url, origin) {
  * when the viewing Jira user lacks a Confluence seat or space read permission (HTTP 401/403/404),
  * so the issue panel and sign-off sopSnapshot always match the asApp() workflow release gate.
  */
-async function fetchLinkedPages(client, issueKey, origin, useAsApp = false) {
+async function fetchLinkedPages(client, issueKey, origin, useAsApp = false, cache = null) {
   const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`);
   if (!res.ok) throw new Error(`Cannot read links of ${issueKey}: ${res.status}`);
   const ids = [...new Set((await res.json()).map((l) => samesitePageId(l?.object?.url, origin)).filter(Boolean))];
   const appClient = useAsApp ? null : withRetry(api.asApp());
   const isAuthOrHidden = (r) => !r || r.status === 401 || r.status === 403 || r.status === 404;
-  const pages = await mapLimit(ids.slice(0, 20), 4, async (id) => {
+  const resolvePage = async (id) => {
     let pageRes = null;
     let labelRes = null;
     try {
@@ -251,7 +303,9 @@ async function fetchLinkedPages(client, issueKey, origin, useAsApp = false) {
       pageRes = null;
       labelRes = null;
     }
+    let restricted = false;
     if (appClient && (isAuthOrHidden(pageRes) || isAuthOrHidden(labelRes))) {
+      restricted = true;
       [pageRes, labelRes] = await Promise.all([
         appClient.requestConfluence(route`/wiki/api/v2/pages/${id}`),
         appClient.requestConfluence(route`/wiki/api/v2/pages/${id}/labels`),
@@ -262,19 +316,24 @@ async function fetchLinkedPages(client, issueKey, origin, useAsApp = false) {
     if (page.status !== 'current') return null;
     return {
       id: page.id,
-      title: page.title,
-      url: `${origin}/wiki${page._links?.webui || ''}`,
+      title: restricted ? `Restricted procedure (page ${page.id})` : page.title,
+      url: restricted ? `${origin}/wiki/pages/viewpage.action?pageId=${page.id}` : `${origin}/wiki${page._links?.webui || ''}`,
       version: page.version?.number ?? null,
       labels: ((await labelRes.json()).results || []).map((l) => l.name),
     };
+  };
+  const pages = await mapLimit(ids.slice(0, 20), 4, (id) => {
+    if (!cache) return resolvePage(id);
+    if (!cache.has(id)) cache.set(id, resolvePage(id));
+    return cache.get(id);
   });
   return pages.filter(Boolean);
 }
 
-async function evaluateFetched(client, issue, origin, threshold, useAsApp = false) {
+async function evaluateFetched(client, issue, origin, threshold, useAsApp = false, cache = null) {
   const [chain, linkedPages] = await Promise.all([
     readSignoffs(issue.key, origin),
-    fetchLinkedPages(client, issue.key, origin, useAsApp),
+    fetchLinkedPages(client, issue.key, origin, useAsApp, cache),
   ]);
   const audit = evaluateIssue({ issue, signoffs: chain.records, linkedPages, threshold });
   return chain.broken ? { ...audit, chainBroken: true } : audit;
@@ -295,6 +354,21 @@ export async function auditSingleIssue(rawIssueKey, { useAsApp = false } = {}) {
   return evaluateFetched(client, issue, origin, threshold, useAsApp);
 }
 
+const REMEDIATION_LABEL = 'auditpulse-remediation';
+const REMEDIATION_PROP = 'auditpulse.remediation';
+const sealRemediation = (issueKey) => crypto.createHmac('sha256', sealKey()).update(`rem:${issueKey}`).digest('hex');
+
+async function markRemediation(issueKey) {
+  await withRetry(api.asApp()).requestJira(route`/rest/api/3/issue/${issueKey}/properties/${REMEDIATION_PROP}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seal: sealRemediation(issueKey) }),
+  });
+}
+
+async function isAppRemediation(issueKey) {
+  const res = await withRetry(api.asApp()).requestJira(route`/rest/api/3/issue/${issueKey}/properties/${REMEDIATION_PROP}`);
+  return res.ok && (await res.json())?.value?.seal === sealRemediation(issueKey);
+}
+
 /**
  * Evaluates every change in a project (cursor pagination). Sub-tasks and AuditPulse remediation
  * items are out of scope. If the scan is truncated the release gate fails closed.
@@ -304,7 +378,7 @@ export async function auditProject(rawProjectKey, { useAsApp = false, fixVersion
   const client = getClient(useAsApp);
   const cleanVer = cleanText(fixVersion, 80).replace(/["\\]/g, '').trim();
   const verClause = cleanVer ? ` AND fixVersion = "${cleanVer}"` : '';
-  const jql = `project = "${projectKey}"${verClause} AND issuetype not in subTaskIssueTypes() AND (labels is EMPTY OR labels != "auditpulse-remediation") ORDER BY key ASC`;
+  const jql = `project = "${projectKey}"${verClause} AND issuetype not in subTaskIssueTypes() ORDER BY key ASC`;
 
   const issues = [];
   let nextPageToken;
@@ -327,7 +401,13 @@ export async function auditProject(rawProjectKey, { useAsApp = false, fixVersion
   }
 
   const [origin, threshold] = await Promise.all([siteOrigin(client), getThreshold(projectKey)]);
-  const audits = await mapLimit(issues, 8, (issue) => evaluateFetched(client, issue, origin, threshold));
+  const inScope = [];
+  for (const issue of issues) {
+    const labelled = (issue.fields?.labels || []).includes(REMEDIATION_LABEL);
+    if (!(labelled && (await isAppRemediation(issue.key)))) inScope.push(issue);
+  }
+  const pageCache = new Map();
+  const audits = await mapLimit(inScope, 8, (issue) => evaluateFetched(client, issue, origin, threshold, useAsApp, pageCache));
   const summary = aggregateProjectAudit(projectKey, audits, threshold);
   if (truncated) {
     summary.releaseGatePassed = false;
@@ -376,6 +456,20 @@ export async function linkSopToIssue(rawIssueKey, sopUrl, sopTitle, { useAsApp =
   return auditSingleIssue(issueKey, { useAsApp });
 }
 
+/** True if the Jira changelog shows this account as an earlier assignee. Fails closed when it cannot be read. */
+async function wasEverAssignee(client, issueKey, accountId) {
+  for (let startAt = 0, page = 0; page < 20; page++) {
+    const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/changelog?startAt=${startAt}&maxResults=100`);
+    if (!res.ok) throw new Error(`Cannot read the history of ${issueKey}, so independence cannot be shown: ${res.status}`);
+    const data = await res.json();
+    const values = data.values || [];
+    if (values.some((h) => (h.items || []).some((i) => i.field === 'assignee' && (i.from === accountId || i.to === accountId)))) return true;
+    startAt += values.length;
+    if (data.isLast !== false || !values.length) return false;
+  }
+  throw new Error(`The history of ${issueKey} is too long to check independence.`);
+}
+
 const SIGNOFF_TYPES = ['peer_review', 'qa_verification', 'risk_classification'];
 
 /**
@@ -405,13 +499,15 @@ export async function recordEvidenceSignoff(rawIssueKey, evidenceType, note, { s
   if (evidenceType !== 'risk_classification' && issue.fields.assignee?.accountId === user.accountId) {
     throw new Error('Segregation of duties: the assignee cannot sign off their own change.');
   }
+  if (evidenceType !== 'risk_classification' && (await wasEverAssignee(client, issueKey, user.accountId))) {
+    throw new Error('Segregation of duties: you were an assignee of this change earlier, so you cannot review it.');
+  }
 
   const [chain, linkedPages] = await Promise.all([readSignoffs(issueKey, origin), fetchLinkedPages(client, issueKey, origin)]);
   if (chain.broken) {
     if (!(await checkProjectAdmin(issue.fields.project.key))) {
       throw new Error('Evidence history of this issue is broken or tampered with. Only a Jira Project Administrator can inspect and restart the chain.');
     }
-    if (chain.raw) await quarantine(issueKey, chain.raw);
   }
   const existing = chain.records;
   let downgradeApproved = false;
@@ -448,20 +544,11 @@ export async function recordEvidenceSignoff(rawIssueKey, evidenceType, note, { s
     reporterAtSign: issue.fields.reporter?.accountId || null,
     sopSnapshot,
   };
-  // Detect lost updates from two signers at once: write, re-read, and retry if our record is not the one at its place.
-  let stored = false;
-  let base = existing;
-  for (let attempt = 0; attempt < 3 && !stored; attempt++) {
-    await saveIssueSignoffs(issueKey, [...base, record], origin);
-    const after = await getIssueSignoffs(issueKey, origin);
-    stored = after.some((r) => r.id === record.id);
-    if (!stored) base = after;
-  }
-  if (!stored) throw new Error('Another sign-off was written at the same moment; please try again.');
+  const recovered = await appendRecord(issueKey, record, origin, () => checkProjectAdmin(issue.fields.project.key));
 
   // A readable trace in the issue history. The comment itself is never counted as evidence.
   const label = { peer_review: 'Peer review', qa_verification: 'QA verification', risk_classification: `Risk classification ${record.safetyClass}` }[evidenceType];
-  const recoveryPrefix = chain.broken ? '[CHAIN RECOVERY by Project Admin] ' : '';
+  const recoveryPrefix = recovered ? '[CHAIN RECOVERY by Project Admin] ' : '';
   await client.requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
@@ -498,7 +585,6 @@ export async function recordBreakGlassOverride(rawIssueKey, justification) {
   }
 
   const [chain, linkedPages] = await Promise.all([readSignoffs(issueKey, origin), fetchLinkedPages(client, issueKey, origin)]);
-  if (chain.broken && chain.raw) await quarantine(issueKey, chain.raw);
   const approvedSops = linkedPages.filter((p) => (p.labels || []).some((l) => SOP_LABELS.includes(String(l).toLowerCase())));
 
   const record = {
@@ -519,15 +605,7 @@ export async function recordBreakGlassOverride(rawIssueKey, justification) {
     sopSnapshot: sopSnapshotFor(approvedSops),
   };
 
-  let stored = false;
-  let base = chain.records;
-  for (let attempt = 0; attempt < 3 && !stored; attempt++) {
-    await saveIssueSignoffs(issueKey, [...base, record], origin);
-    const after = await getIssueSignoffs(issueKey, origin);
-    stored = after.some((r) => r.id === record.id);
-    if (!stored) base = after;
-  }
-  if (!stored) throw new Error('Another record was written at the same moment; please try again.');
+  await appendRecord(issueKey, record, origin, async () => true);
 
   await client.requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
     method: 'POST',
@@ -563,6 +641,8 @@ export async function createRemediationTask(
     throw new Error(`You do not have permission to create issues in ${projectKey}.`);
   }
   const expectedSummary = `[AuditPulse Remediation] ${controlName} for ${issueKey}`;
+  const parent = await client.requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary`);
+  if (!parent.ok) throw new Error(`${issueKey} was not found, so no remediation item was created (${parent.status}).`);
 
   // Deduplication check: avoid creating duplicate remediation tasks for the same control
   const dupCheck = await client.requestJira(route`/rest/api/3/search/jql`, {
@@ -651,6 +731,7 @@ export async function createRemediationTask(
   const created = await createRes.json();
 
   if (createdType === 'Task') {
+    await markRemediation(created.key);
     await client.requestJira(route`/rest/api/3/issueLink`, {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
@@ -689,9 +770,12 @@ export async function publishConfluenceAuditPack(rawProjectKey, preferredSpaceKe
   const summary = await auditProject(projectKey, { useAsApp, fixVersion });
   const spaces = await listConfluenceSpaces({ useAsApp });
 
-  const targetSpace =
-    spaces.find((s) => preferredSpaceKey && s.key.toUpperCase() === preferredSpaceKey.toUpperCase()) ||
-    spaces[0];
+  let targetSpace = preferredSpaceKey ? spaces.find((s) => s.key.toUpperCase() === preferredSpaceKey.toUpperCase()) : spaces[0];
+  if (!targetSpace && preferredSpaceKey) {
+    const found = await client.requestConfluence(route`/wiki/api/v2/spaces?keys=${preferredSpaceKey}`);
+    targetSpace = found.ok ? (await found.json()).results?.[0] : null;
+    if (!targetSpace) throw new Error(`Confluence space "${preferredSpaceKey}" was not found, so nothing was published.`);
+  }
 
   if (!targetSpace) {
     throw new Error('No Confluence space available to publish Audit Evidence Pack.');
@@ -887,6 +971,7 @@ export async function loadDemoScenario(projectKey) {
   for (const it of DEMO_ISSUES) {
     n += 1;
     let key = existing.get(it.s);
+    const isNew = !key;
     if (!key) {
       const body = (withAssignee) => JSON.stringify({
         fields: { project: { key: projectKey }, issuetype: { id: itype.id }, summary: it.s, description: adf(it.d), labels: [DEMO_LABEL], ...(withAssignee && me.accountId ? { assignee: { accountId: me.accountId } } : {}) },
@@ -903,8 +988,10 @@ export async function loadDemoScenario(projectKey) {
         body: JSON.stringify({ globalId: `auditpulse=${sopUrls[it.sop].url}`, object: { url: sopUrls[it.sop].url, title: sopUrls[it.sop].title } }),
       });
     }
-    if ((await getIssueSignoffs(key)).length) continue;
+    const chain = await readSignoffs(key);
+    if (chain.broken || chain.records.length) continue;
     const issue = await fetchIssue(client, key);
+    if (!isNew && extractAdfText(issue.fields.description) !== extractAdfText(adf(it.d))) continue;
     const fingerprint = changeFingerprint(issue);
     const now = Date.now();
     const rec = (type, who, extra, minsAgo) => ({

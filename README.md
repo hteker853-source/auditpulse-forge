@@ -25,10 +25,10 @@ And the rules that stop the usual workarounds:
 - **Signatures are bound to the change and SOP version (v3).** Each sign-off stores a SHA-256 fingerprint of the summary and description plus a snapshot of the linked Confluence SOP page versions (`sopSnapshot`). Edit the ticket or publish a new SOP version and earlier sign-offs are automatically voided.
 - **Per-site cryptographic isolation.** v3 records are sealed with a site-derived HKDF-SHA256 key (`siteOrigin`), rejecting chains replayed from another Jira site.
 - **A later FAIL revokes an earlier PASS** and blocks the change.
-- **Segregation of duties.** The assignee (at signing time and at evaluation time) cannot sign their own peer review or QA.
+- **Segregation of duties.** The assignee (at signing time and at evaluation time) cannot sign their own peer review or QA, and neither can anyone the Jira changelog shows as an earlier assignee, so reassigning a change to a colleague does not turn its author into an independent reviewer.
 - **Four eyes for every class.** Peer review and QA must be signed by different reviewers; Class C also needs every control to pass.
 - **The safety class cannot be quietly lowered.** Only a project administrator can downgrade it, and the downgrade is recorded.
-- **Audited emergency break-glass.** A project administrator can unblock an urgent hotfix transition with a ≥30-character justification sealed into the same v3 chain. Controls are never faked as passed, and post-release audit gaps remain flagged.
+- **Audited emergency break-glass.** A project administrator can unblock an urgent hotfix transition with a ≥30-character justification sealed into the same v3 chain. A FAIL recorded afterwards cancels the override. Controls are never faked as passed, and post-release audit gaps remain flagged.
 - **No averaging.** The project gate passes only when *every* change is audit ready. A change is audit ready when its own score reaches the gate threshold (default 100; a project admin may lower it to 85 for Class A/B; Class C always needs 100 and two reviewers). The 0-100 number ranks gaps; it never lets a strong change cover for a weak one. If a scan is truncated, the gate fails.
 
 | MVD-7 blocked (Class C, no SOP, failed QA) | MVD-4 needs evidence | MVD-1 audit ready (Class C, two reviewers) |
@@ -43,7 +43,7 @@ And the rules that stop the usual workarounds:
 
 > AuditPulse release gate: MED-1 is not audit ready (40/100). Missing: Risk & Safety Classification, Independent Peer Review, QA Verification.
 
-This applies to the board, the issue view and the REST API alike. For a Jira user without Confluence read permission, linked SOP metadata only (page title, version, and labels) is read with app identity (`asApp()`) so the issue panel and sign-off snapshot match the workflow release gate; Confluence page body content is never read.
+This applies to the board, the issue view and the REST API alike. For a Jira user without Confluence read permission, only the linked page's id, version and labels are used, read with app identity (`asApp()`), so the issue panel and sign-off snapshot match the workflow release gate. The page title is shown to that user as *Restricted procedure*, and page bodies are never read.
 
 ### Binding the Release Gate to a Jira Workflow (Admin / Judge Guide)
 
@@ -134,7 +134,7 @@ A free Jira developer site has room for the two or three users needed to see the
 
 ```bash
 npm install
-npm test                      # 83 tests (Node >= 22): engine, seal/HKDF chain, shared threshold, 404 anchor, EDIT_ISSUES, break-glass TTL/NaN/unassigned, Jira-only reviewer SOP fallback, safety-class PASS/alignment, Confluence URL validation, client, Rovo/MCP handlers, validator, resolvers, retry, manifest
+npm test                      # 89 tests (Node >= 22): engine, seal/HKDF chain, shared threshold, 404 anchor, EDIT_ISSUES, break-glass TTL/NaN/unassigned, Jira-only reviewer SOP fallback, safety-class PASS/alignment, Confluence URL validation, client, Rovo/MCP handlers, validator, resolvers, retry, manifest
 forge deploy -e development
 forge install -e development  # once for Jira, once for Confluence
 ```
@@ -159,6 +159,9 @@ Every check, the trust model and the remaining limits (app-held HMAC key vs. per
 
 ## Limits
 
+- Any Confluence page on the site labelled `sop` or `approved-sop` counts as an approved procedure, including a page its author labelled themselves. Teams should restrict who can label pages in their procedure space; an administrator-configured list of approved spaces is not built yet.
+- The rollback anchor lives in app storage, which is per installation. A check that runs through the Confluence installation (macro, or an MCP call routed there) can verify each record but cannot notice that the newest records were removed; the Jira panel and the workflow validator can.
+- Large projects have not been load tested; use the `fixVersion` scope to keep scans small.
 - The gate threshold is stored as an HMAC-sealed Jira issue property (`auditpulse.projectConfig` on the project's earliest issue, avoiding extra admin scopes) and read from Jira first (with Forge KVS as fallback cache), so Jira, Confluence macros, Rovo and MCP never see a stale threshold across installations.
 - A project scan stops after about 300 changes and then fails the gate rather than passing on partial data; optional `fixVersion` release scoping is exposed directly in the Jira project page, the Confluence macro, and Rovo/MCP (`evaluate-project-readiness`) to narrow large projects cleanly.
 - Tests run the real client, validator, resolver and Rovo/MCP handler code against an in-memory fake of Jira (`tests/helpers`); they do not call a live Jira. The client retries HTTP 429/502/503/504 and network errors up to three times with a bounded backoff (`src/services/retry.js`).

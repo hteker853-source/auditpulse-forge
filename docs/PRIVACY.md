@@ -10,6 +10,6 @@
 
 **Retention and deletion.** Records live and die with the Jira issue. Uninstalling the app removes app storage; issue properties stay on the issues until the issues are deleted (Forge Atlassian-hosted storage and Jira data follow Atlassian's data-residency and deletion rules). A site admin can delete the properties through the Jira REST API.
 
-**Rovo and MCP.** The four agent actions / MCP tools only read evidence, create a remediation sub-task, or publish an evidence page. None can sign. MCP exposure is off until a site admin enables it per installation.
+**Rovo and MCP.** The five agent actions / MCP tools only read evidence, suggest approved procedures, create a remediation sub-task, or publish an evidence page. None can sign. MCP exposure is off until a site admin enables it per installation.
 
 *Status: draft for a future Marketplace listing; not legal advice.*

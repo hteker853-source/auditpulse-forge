@@ -174,3 +174,12 @@ test('emergency break-glass override enforces 24h TTL, non-self SoD, and voids o
   // Unassigned issue cannot use break-glass (prevents unassigning own issue to self-bypass)
   assert.equal(evaluateIssue({ issue: issue({ assignee: null }), signoffs: [bg], linkedPages: [] }).breakGlassActive, false);
 });
+
+test('a FAIL recorded after a break-glass override revokes the override', () => {
+  const i = issue();
+  const bg = sign(i, 'break_glass', { verdict: 'OVERRIDE', approverId: 'admin', timestamp: new Date().toISOString() });
+  const open = evaluateIssue({ issue: i, signoffs: [bg], linkedPages: sop });
+  assert.equal(open.breakGlassActive, true);
+  const failed = evaluateIssue({ issue: i, signoffs: [bg, sign(i, 'qa_verification', { verdict: 'FAIL' })], linkedPages: sop });
+  assert.equal(failed.breakGlassActive, false);
+});

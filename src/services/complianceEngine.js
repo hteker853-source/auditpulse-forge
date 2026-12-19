@@ -231,9 +231,10 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
   const bgAgeMs = Number.isFinite(bgTs) ? Date.now() - bgTs : NaN;
   const bgExpired = Boolean(bg && (!Number.isFinite(bgAgeMs) || bgAgeMs < 0 || bgAgeMs > BREAK_GLASS_TTL_MS));
   const bgNotSelf = Boolean(bg && assigneeId && bg.approverId !== assigneeId && (!bg.assigneeAtSign || bg.approverId !== bg.assigneeAtSign));
+  const bgOverruled = Boolean(bg && signoffs.slice(signoffs.lastIndexOf(bg) + 1).some((r) => r.verdict === 'FAIL'));
   const bgSopOk = Boolean(bg && (bg.v < 3 || bg.sopSnapshot === undefined || bg.sopSnapshot === currentSopSnapshot));
   const breakGlassActive = Boolean(
-    bg && bg.verdict === 'OVERRIDE' && bg.approverId && fpMatches(bg.fingerprint, fingerprint) && bgNotSelf && bgSopOk && !bgExpired && !ready
+    bg && bg.verdict === 'OVERRIDE' && bg.approverId && fpMatches(bg.fingerprint, fingerprint) && bgNotSelf && bgSopOk && !bgOverruled && !bgExpired && !ready
   );
   const breakGlass = breakGlassActive
     ? {

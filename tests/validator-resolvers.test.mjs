@@ -123,6 +123,7 @@ test('Jira-only reviewer without Confluence access sees the same SOP, valid sign
   on('GET', /\/issue\/MED-2\/remotelink/, () => json(200, [{ object: { url: 'https://x.atlassian.net/wiki/spaces/MEDCOMP/pages/524289/SOP-SEC-008', title: 'SOP-SEC-008' } }]));
   on('GET', /\/properties\/auditpulse\.signoffs$/, () => json(200, { value: { records: storedRecords } }));
   on('PUT', /\/properties\/auditpulse\.signoffs$/, (_p, opts) => { storedRecords = JSON.parse(opts.body).records; return json(200, {}); });
+  on('GET', /\/issue\/MED-2\/changelog/, () => json(200, { values: [], isLast: true }));
   on('POST', /\/issue\/MED-2\/comment$/, () => json(201, { id: 'c1' }));
   // Simulate Jira-only reviewer: asUser Confluence calls return 403/404, while asApp succeeds
   on('GET', /\/wiki\/api\/v2\/pages\/524289\/labels$/, (_p, _o, who) =>
@@ -136,6 +137,8 @@ test('Jira-only reviewer without Confluence access sees the same SOP, valid sign
   const panelBefore = await r.handler.getIssueAudit({ context: { extension: { issue: { key: 'MED-2' } }, accountId: 'reviewer-2' }, payload: {} });
   const gateBefore = await v.validateReleaseTransition({ issue: { key: 'MED-2' } });
   assert.equal(panelBefore.score, 80);
+  // A page the viewer cannot read is counted, but its title is not disclosed to them
+  assert.equal(panelBefore.linkedSops[0].title, 'Restricted procedure (page 524289)');
   assert.deepEqual(panelBefore.missingControls.map((c) => c.name), ['Independent Peer Review']);
   assert.equal(gateBefore.result, false);
   assert.match(gateBefore.errorMessage, /\(80\/100\)/);

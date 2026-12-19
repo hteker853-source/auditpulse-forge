@@ -60,7 +60,6 @@ export const rovoEvaluateProject = async (payload) => {
       projectKey: summary.projectKey,
       fixVersion: fixVersion || null,
       averageScoreInfoOnly: summary.averageScore,
-      averageScore: summary.averageScore,
       gateRule: `Every change must individually reach threshold ${summary.releaseGateThreshold}/100 (Class C always 100/100). Average score never passes the gate.`,
       releaseGatePassed: summary.releaseGatePassed,
       releaseGateReason: summary.releaseGateReason,

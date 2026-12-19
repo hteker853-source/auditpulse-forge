@@ -7,6 +7,7 @@ import ForgeReconciler, {
   DynamicTable,
   Heading,
   Inline,
+  Label,
   Link,
   Lozenge,
   Modal,
@@ -237,7 +238,7 @@ const App = () => {
     }
   };
 
-  if (loading) {
+  if (loading && !audit) {
     return (
       <Box xcss={cardStyle}>
         <Inline space="space.150" alignBlock="center">
@@ -315,7 +316,7 @@ const App = () => {
                     }}
                     isDisabled={busy}
                   >
-                    Record Sign-off
+                    Sign: {c.name}
                   </Button>
                 )}
                 <Button
@@ -324,7 +325,7 @@ const App = () => {
                   onClick={() => handleCreateRemediation(c)}
                   isDisabled={busy}
                 >
-                  Create Fix Sub-task
+                  Sub-task: {c.name}
                 </Button>
               </Inline>
             )}
@@ -556,12 +557,15 @@ const App = () => {
                   </SectionMessage>
                 )}
                 <Inline space="space.100" alignBlock="end">
-                  <Textfield
-                    name="sopQuery"
-                    label="Search Confluence SOPs"
-                    value={sopQuery}
-                    onChange={(e) => setSopQuery(e.target.value)}
-                  />
+                  <Stack space="space.050">
+                    <Label labelFor="sop-search">Search Confluence SOPs</Label>
+                    <Textfield
+                      name="sopQuery"
+                      id="sop-search"
+                      value={sopQuery}
+                      onChange={(e) => setSopQuery(e.target.value)}
+                    />
+                  </Stack>
                   <Button appearance="primary" onClick={handleSearchSops} isDisabled={sopLoading}>
                     Search
                   </Button>
@@ -608,53 +612,68 @@ const App = () => {
                   </SectionMessage>
                 )}
                 <Text>You are signing the change as it reads now. Editing its summary, description, or linked SOP version voids the signature.</Text>
-                <Select
-                  label="Evidence Control Type"
-                  value={signoffType}
-                  onChange={(val) => setSignoffType(val)}
-                  options={[
-                    { label: 'Independent peer review', value: 'peer_review' },
-                    { label: 'QA verification', value: 'qa_verification' },
-                    { label: 'Risk & Safety Classification (IEC 62304 Clause 4.3)', value: 'risk_classification' },
-                  ]}
-                />
-                {signoffType?.value === 'risk_classification' && (
+                <Stack space="space.050">
+                  <Label labelFor="signoff-type">Evidence Control Type</Label>
                   <Select
-                    label="IEC 62304 Software Safety Class"
-                    value={safetyClassOpt}
-                    onChange={(val) => setSafetyClassOpt(val)}
+                    id="signoff-type"
+                    value={signoffType}
+                    onChange={(val) => setSignoffType(val)}
                     options={[
-                      { label: 'Class A — Low Risk (No Injury Possible)', value: 'CLASS A' },
-                      { label: 'Class B — Medium Risk (Non-Serious Injury Possible)', value: 'CLASS B' },
-                      { label: 'Class C — High Risk (Death or Serious Injury Possible)', value: 'CLASS C' },
+                      { label: 'Independent peer review', value: 'peer_review' },
+                      { label: 'QA verification', value: 'qa_verification' },
+                      { label: 'Risk & Safety Classification (IEC 62304 Clause 4.3)', value: 'risk_classification' },
                     ]}
                   />
+                </Stack>
+                {signoffType?.value === 'risk_classification' && (
+                  <Stack space="space.050">
+                    <Label labelFor="safety-class">IEC 62304 Software Safety Class</Label>
+                    <Select
+                      id="safety-class"
+                      value={safetyClassOpt}
+                      onChange={(val) => setSafetyClassOpt(val)}
+                      options={[
+                        { label: 'Class A — Low Risk (No Injury Possible)', value: 'CLASS A' },
+                        { label: 'Class B — Medium Risk (Non-Serious Injury Possible)', value: 'CLASS B' },
+                        { label: 'Class C — High Risk (Death or Serious Injury Possible)', value: 'CLASS C' },
+                      ]}
+                    />
+                  </Stack>
                 )}
                 {signoffType?.value !== 'risk_classification' && (
-                  <Select
-                    label="Verdict"
-                    value={verdictOpt}
-                    onChange={(val) => setVerdictOpt(val)}
-                    options={[
-                      { label: 'Pass', value: 'PASS' },
-                      { label: 'Fail (revokes any earlier pass)', value: 'FAIL' },
-                    ]}
-                  />
+                  <Stack space="space.050">
+                    <Label labelFor="verdict">Verdict</Label>
+                    <Select
+                      id="verdict"
+                      value={verdictOpt}
+                      onChange={(val) => setVerdictOpt(val)}
+                      options={[
+                        { label: 'Pass', value: 'PASS' },
+                        { label: 'Fail (revokes any earlier pass)', value: 'FAIL' },
+                      ]}
+                    />
+                  </Stack>
                 )}
                 {signoffType?.value === 'qa_verification' && (
-                  <Textfield
-                    name="evidenceRef"
-                    label="Test report or test run (required to pass)"
-                    value={evidenceRef}
-                    onChange={(e) => setEvidenceRef(e.target.value)}
-                  />
+                  <Stack space="space.050">
+                    <Label labelFor="evidence-ref">Test report or test run (required to pass)</Label>
+                    <Textfield
+                      name="evidenceRef"
+                      id="evidence-ref"
+                      value={evidenceRef}
+                      onChange={(e) => setEvidenceRef(e.target.value)}
+                    />
+                  </Stack>
                 )}
-                <TextArea
-                  label={`Evidence note (${(signoffNote || '').trim().length}/10 min characters)`}
-                  placeholder="e.g., HIL boundary suite #491 passed 120/120 cases; max latency 138ms."
-                  value={signoffNote}
-                  onChange={(e) => setSignoffNote(e.target.value)}
-                />
+                <Stack space="space.050">
+                  <Label labelFor="evidence-note">{`Evidence note (${(signoffNote || '').trim().length}/10 min characters)`}</Label>
+                  <TextArea
+                    id="evidence-note"
+                    placeholder="e.g., HIL boundary suite #491 passed 120/120 cases; max latency 138ms."
+                    value={signoffNote}
+                    onChange={(e) => setSignoffNote(e.target.value)}
+                  />
+                </Stack>
               </Stack>
             </ModalBody>
             <ModalFooter>
@@ -686,12 +705,15 @@ const App = () => {
                     Use only for urgent safety or security hotfixes. This unblocks the release gate for {audit.issueKey} for 24 hours without marking controls as passed. Your identity, timestamp, and justification are sealed into the tamper-evident chain and posted to issue comments. Editing the issue or SOP voids the override.
                   </Text>
                 </SectionMessage>
-                <TextArea
-                  label={`Mandatory justification (${(bgNote || '').trim().length}/30 min characters: incident ID, risk, post-release plan)`}
-                  placeholder="e.g., SEV-1 infusion pump watchdog timeout hotfix (INC-884). Post-release QA and peer review tracked in MVD-42 within 24h."
-                  value={bgNote}
-                  onChange={(e) => setBgNote(e.target.value)}
-                />
+                <Stack space="space.050">
+                  <Label labelFor="break-glass-note">{`Mandatory justification (${(bgNote || '').trim().length}/30 min characters: incident ID, risk, post-release plan)`}</Label>
+                  <TextArea
+                    id="break-glass-note"
+                    placeholder="e.g., SEV-1 infusion pump watchdog timeout hotfix (INC-884). Post-release QA and peer review tracked in MVD-42 within 24h."
+                    value={bgNote}
+                    onChange={(e) => setBgNote(e.target.value)}
+                  />
+                </Stack>
               </Stack>
             </ModalBody>
             <ModalFooter>

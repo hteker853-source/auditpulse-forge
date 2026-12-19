@@ -5,6 +5,7 @@ import ForgeReconciler, {
   DynamicTable,
   Heading,
   Inline,
+  Label,
   Link,
   Lozenge,
   ProgressBar,
@@ -111,18 +112,24 @@ const MacroApp = () => {
             <Text>Real-time IEC 62304, ISO 27001 A.8.32 &amp; SOC 2 CC8.1 evidence status synced from Jira.</Text>
           </Stack>
           <Inline space="space.100" alignBlock="end">
-            <Textfield
-              name="projectKey"
-              label="Jira Project Key"
-              value={projectKey}
-              onChange={(e) => setProjectKey(e.target.value)}
-            />
-            <Textfield
-              name="fixVersion"
-              label="Fix Version (optional)"
-              value={fixVersion}
-              onChange={(e) => setFixVersion(e.target.value)}
-            />
+            <Stack space="space.050">
+              <Label labelFor="macro-project">Jira Project Key</Label>
+              <Textfield
+                name="projectKey"
+                id="macro-project"
+                value={projectKey}
+                onChange={(e) => setProjectKey(e.target.value)}
+              />
+            </Stack>
+            <Stack space="space.050">
+              <Label labelFor="macro-version">Fix Version (optional)</Label>
+              <Textfield
+                name="fixVersion"
+                id="macro-version"
+                value={fixVersion}
+                onChange={(e) => setFixVersion(e.target.value)}
+              />
+            </Stack>
             <Button appearance="primary" onClick={() => loadMatrix(projectKey, fixVersion)} isDisabled={loading || !projectKey.trim()}>
               Refresh
             </Button>
