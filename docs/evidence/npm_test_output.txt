@@ -11,125 +11,145 @@
 [AuditPulse] sign-off chain of MVD-1 is broken; all its evidence is ignored.
 [AuditPulse] sign-off chain of MVD-1 is broken; all its evidence is ignored.
 [AuditPulse] sign-off property of MVD-1 was deleted while an anchor exists; failing closed.
-✔ a valid sign-off is stored as a sealed, chained record bound to the issue (7.873089ms)
-✔ segregation of duties: the assignee cannot sign their own change (0.961013ms)
-✔ input rules: short note, bad verdict, unknown type, missing QA reference, bad key (0.483042ms)
-✔ lowering the safety class needs a project administrator; raising does not (3.334891ms)
-✔ tampering with the stored property: edited, moved or truncated-in-the-middle records are ignored (3.646295ms)
-✔ a lost update is retried so a sign-off is never silently dropped (1.077806ms)
-✔ without a signing key nothing is signed and nothing is trusted (0.395434ms)
-✔ write actions check the caller's own permissions (0.894878ms)
-✔ threshold: only a project admin may change it, and it is clamped (0.409912ms)
-✔ foreign or malformed SOP links do not resolve to a page id (1.25284ms)
-✔ rollback anchor: deleting the newest sign-off (a recent FAIL) makes the issue evidence be ignored (1.302184ms)
-✔ rollback anchor does not disturb normal appends (1.806536ms)
-✔ a broken history is quarantined before a new sign-off, and the audit flags it (2.596353ms)
-✔ break-glass override requires project admin and >=30 char justification, sealed as v3 (0.994768ms)
-✔ read-only user without EDIT_ISSUES cannot record a sign-off (0.182547ms)
-✔ 404 rollback-anchor bypass: deleting the sign-off property via REST triggers broken=true (0.840833ms)
-✔ shared threshold: mirrors HMAC-sealed threshold to Jira anchor issue property so Confluence/MCP see it even with empty KVS (0.736725ms)
-✔ an author cannot review their own change by reassigning it first (0.621877ms)
+✔ a valid sign-off is stored as a sealed, chained record bound to the issue (8.677424ms)
+✔ segregation of duties: the assignee cannot sign their own change (0.879888ms)
+✔ input rules: short note, bad verdict, unknown type, missing QA reference, bad key (0.381337ms)
+✔ lowering the safety class needs a project administrator; raising does not (4.364054ms)
+✔ tampering with the stored property: edited, moved or truncated-in-the-middle records are ignored (4.680949ms)
+✔ a lost update is retried so a sign-off is never silently dropped (1.112011ms)
+✔ without a signing key nothing is signed and nothing is trusted (0.380406ms)
+✔ write actions check the caller's own permissions (0.928952ms)
+✔ threshold: only a project admin may change it, and it is clamped (0.394773ms)
+✔ foreign or malformed SOP links do not resolve to a page id (1.421752ms)
+✔ rollback anchor: deleting the newest sign-off (a recent FAIL) makes the issue evidence be ignored (1.329476ms)
+✔ rollback anchor does not disturb normal appends (1.974667ms)
+✔ a broken history is quarantined before a new sign-off, and the audit flags it (2.58501ms)
+✔ break-glass override requires project admin and >=30 char justification, sealed as v3 (1.076344ms)
+✔ read-only user without EDIT_ISSUES cannot record a sign-off (0.204821ms)
+✔ 404 rollback-anchor bypass: deleting the sign-off property via REST triggers broken=true (0.673665ms)
+✔ shared threshold: mirrors HMAC-sealed threshold to Jira anchor issue property so Confluence/MCP see it even with empty KVS (0.773455ms)
+✔ an author cannot review their own change by reassigning it first (0.873797ms)
 [AuditPulse] sign-off history of MVD-1 was truncated or replaced; its evidence is ignored.
 [AuditPulse] sign-off history of MVD-1 was truncated or replaced; its evidence is ignored.
 [AuditPulse] sign-off history of MVD-1 was truncated or replaced; its evidence is ignored.
-✔ concurrent sign-offs are serialised: both records survive (152.772118ms)
-✔ a write that lands between save and re-read never erases the history (1.548263ms)
-✔ a hand-added remediation label does not hide a change from the project gate (1.291674ms)
-✔ publishing to an unknown space fails instead of using another space (0.650441ms)
-(node:2429755) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/complianceEngine.js is not specified and it doesn't parse as CommonJS.
+✔ concurrent sign-offs are serialised: both records survive (151.868283ms)
+✔ a write that lands between save and re-read never erases the history (1.876289ms)
+✔ a hand-added remediation label does not hide a change from the project gate (1.124485ms)
+✔ publishing to an unknown space fails instead of using another space (0.656903ms)
+(node:2434358) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/complianceEngine.js is not specified and it doesn't parse as CommonJS.
 Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
 To eliminate this warning, add "type": "module" to /home/gh/yarisma-projeleri/codegeist/auditpulse/package.json.
 (Use `node --trace-warnings ...` to show where the warning was created)
-✔ fully evidenced Class C change is audit ready (3.584327ms)
-✔ free text, attachments and sub-task titles never pass a control (0.693434ms)
-✔ a later FAIL revokes an earlier PASS and blocks (0.538497ms)
-✔ editing the change after approval voids the signatures (0.570718ms)
-✔ assignee cannot approve their own change, peer or QA (0.496547ms)
-✔ unassigned change cannot show independence (0.286837ms)
-✔ Class C needs two different reviewers (0.359236ms)
-✔ QA without a named test report does not pass (0.386817ms)
-✔ a linked page only counts when it carries an SOP label (0.289673ms)
-✔ Class C is never downgraded without an approved downgrade (0.957557ms)
-✔ prose never sets a safety class (0.353404ms)
-✔ release gate fails if any single change is not ready, whatever the average (0.675849ms)
-✔ suggested pages never add to the score (0.208487ms)
-✔ four-eyes: peer review and QA by the same person never pass, for every safety class (0.283822ms)
-✔ records from the sample-data loader count only on issues labelled auditpulse-demo (0.36728ms)
-✔ v3 sign-offs are voided when a linked approved SOP version changes or is added after signing (0.393811ms)
-✔ emergency break-glass override enforces 24h TTL, non-self SoD, and voids on edit (0.464045ms)
-✔ a FAIL recorded after a break-glass override revokes the override (0.254225ms)
-(node:2429761) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/inputs.js is not specified and it doesn't parse as CommonJS.
+✔ fully evidenced Class C change is audit ready (3.998146ms)
+✔ free text, attachments and sub-task titles never pass a control (0.691179ms)
+✔ a later FAIL revokes an earlier PASS and blocks (0.429409ms)
+✔ editing the change after approval voids the signatures (0.691469ms)
+✔ assignee cannot approve their own change, peer or QA (0.864479ms)
+✔ unassigned change cannot show independence (0.307888ms)
+✔ Class C needs two different reviewers (0.954651ms)
+✔ QA without a named test report does not pass (0.420172ms)
+✔ a linked page only counts when it carries an SOP label (0.700706ms)
+✔ Class C is never downgraded without an approved downgrade (0.387118ms)
+✔ prose never sets a safety class (0.224267ms)
+✔ release gate fails if any single change is not ready, whatever the average (0.811398ms)
+✔ suggested pages never add to the score (0.201223ms)
+✔ four-eyes: peer review and QA by the same person never pass, for every safety class (0.30483ms)
+✔ records from the sample-data loader count only on issues labelled auditpulse-demo (0.417777ms)
+✔ v3 sign-offs are voided when a linked approved SOP version changes or is added after signing (1.339054ms)
+✔ emergency break-glass override enforces 24h TTL, non-self SoD, and voids on edit (0.515824ms)
+✔ a FAIL recorded after a break-glass override revokes the override (0.268923ms)
+(node:2434364) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/inputs.js is not specified and it doesn't parse as CommonJS.
 Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
 To eliminate this warning, add "type": "module" to /home/gh/yarisma-projeleri/codegeist/auditpulse/package.json.
 (Use `node --trace-warnings ...` to show where the warning was created)
-✔ issue and project keys are normalised and strictly validated (1.698861ms)
-✔ threshold is clamped to 85..100 and NaN falls back to 100 (0.222003ms)
-✔ cleanText strips control characters and caps the length (0.231361ms)
-✔ no Rovo action or MCP tool can sign or authorize break-glass: only the five read/remediate/publish handlers are exposed (1.518436ms)
-✔ the app declares no external egress and no delete/admin scopes (0.286736ms)
-✔ single issue panel and single complianceEngine score source prevent duplicate panels or divergent scores (1.980768ms)
-✔ workflow validator module key is unique and bound to validateRelease (must point to production env ARI in Jira workflows) (0.32981ms)
-(node:2429768) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/retry.js is not specified and it doesn't parse as CommonJS.
+✔ issue and project keys are normalised and strictly validated (2.56882ms)
+✔ threshold is clamped to 85..100 and NaN falls back to 100 (0.254165ms)
+✔ cleanText strips control characters and caps the length (0.229659ms)
+✔ no Rovo action or MCP tool can sign or authorize break-glass: only the five read/remediate/publish handlers are exposed (1.537232ms)
+✔ the app declares no external egress and no delete/admin scopes (0.23064ms)
+✔ single issue panel and single complianceEngine score source prevent duplicate panels or divergent scores (1.596996ms)
+✔ workflow validator module key is unique and bound to validateRelease (must point to production env ARI in Jira workflows) (0.297437ms)
+(node:2434366) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/retry.js is not specified and it doesn't parse as CommonJS.
 Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
 To eliminate this warning, add "type": "module" to /home/gh/yarisma-projeleri/codegeist/auditpulse/package.json.
 (Use `node --trace-warnings ...` to show where the warning was created)
-✔ 429 then 200 is retried and succeeds (1.310299ms)
-✔ a persistent 503 gives up after 3 tries and returns the last response (caller decides) (0.259004ms)
-✔ a thrown network error is retried, then re-thrown when it persists (0.795457ms)
-✔ client errors (400, 403, 404) are never retried (0.359225ms)
-✔ non-idempotent POST requests are never retried on 503 (prevents duplicate comments/issues/pages) (0.3407ms)
-✔ Retry-After is honoured but capped at 2 s; default backoff doubles (0.144335ms)
-✔ rovoEvaluateIssue returns missingControls, chainBroken, and breakGlassActive (4.117605ms)
-✔ rovoEvaluateProject returns gateRule, counts, and blockingIssues with breakGlass/chainBroken fields (1.421371ms)
-✔ rovoCreateRemediation validates inputs and returns structured error when CREATE_ISSUES denied (0.653907ms)
-✔ rovoGenerateAuditPack validates inputs and returns structured error when ADMINISTER_PROJECTS denied (0.591629ms)
-✔ rovoEvaluateIssue returns structured error instead of throwing on Jira 403/500 (0.416465ms)
-✔ rovoEvaluateProject returns structured error on Jira search failure (0.314631ms)
-✔ rovoSuggestSops searches approved Confluence SOPs for an issue without signing (0.738469ms)
-(node:2429780) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/seal.js is not specified and it doesn't parse as CommonJS.
+✔ 429 then 200 is retried and succeeds (1.542582ms)
+✔ a persistent 503 gives up after 3 tries and returns the last response (caller decides) (0.216702ms)
+✔ a thrown network error is retried, then re-thrown when it persists (0.731646ms)
+✔ client errors (400, 403, 404) are never retried (0.374585ms)
+✔ non-idempotent POST requests are never retried on 503 (prevents duplicate comments/issues/pages) (0.373062ms)
+✔ Retry-After is honoured but capped at 2 s; default backoff doubles (0.167059ms)
+✔ rovoEvaluateIssue returns missingControls, chainBroken, and breakGlassActive (4.96432ms)
+✖ rovoEvaluateProject returns gateRule, counts, and blockingIssues with breakGlass/chainBroken fields (2.612413ms)
+✔ rovoCreateRemediation validates inputs and returns structured error when CREATE_ISSUES denied (0.671271ms)
+✔ rovoGenerateAuditPack validates inputs and returns structured error when ADMINISTER_PROJECTS denied (0.76525ms)
+✔ rovoEvaluateIssue returns structured error instead of throwing on Jira 403/500 (0.435981ms)
+✔ rovoEvaluateProject returns structured error on Jira search failure (0.442734ms)
+✔ rovoSuggestSops searches approved Confluence SOPs for an issue without signing (0.96412ms)
+(node:2434392) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/seal.js is not specified and it doesn't parse as CommonJS.
 Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
 To eliminate this warning, add "type": "module" to /home/gh/yarisma-projeleri/codegeist/auditpulse/package.json.
 (Use `node --trace-warnings ...` to show where the warning was created)
-✔ a sealed record verifies, also after a JSON round trip (1.799203ms)
-✔ changing any covered field invalidates the seal (0.595706ms)
-✔ forged, missing, malformed and wrong-key seals are all rejected (0.237242ms)
-✔ without a proper key nothing can be sealed and nothing verifies (0.815586ms)
-✔ an intact chain verifies and survives a JSON round trip (0.523699ms)
-✔ a record copied to another issue breaks the chain (replay) (0.210121ms)
-✔ deleting a record from the middle, or reordering, breaks the chain (rollback) (0.29931ms)
-✔ a broken chain yields no records at all (fail closed), a forged extra record too (2.264489ms)
-✔ the chain alone cannot see dropped newest records (the app-storage anchor does; see client tests) (0.23573ms)
-✔ key rotation: records sealed under an older key id still verify; unknown key ids do not (0.308299ms)
-✔ re-sealing an existing chain after appending keeps it valid; the size limit is enforced (0.397489ms)
-✔ v2 records seal who was assignee and reporter at signing time (0.370447ms)
-✔ v3 records seal sopSnapshot and use site-derived HKDF keys (cross-site replay rejected) (0.909936ms)
+✔ a sealed record verifies, also after a JSON round trip (2.545345ms)
+✔ changing any covered field invalidates the seal (1.039624ms)
+✔ forged, missing, malformed and wrong-key seals are all rejected (0.311184ms)
+✔ without a proper key nothing can be sealed and nothing verifies (0.581209ms)
+✔ an intact chain verifies and survives a JSON round trip (0.644449ms)
+✔ a record copied to another issue breaks the chain (replay) (0.256599ms)
+✔ deleting a record from the middle, or reordering, breaks the chain (rollback) (0.609893ms)
+✔ a broken chain yields no records at all (fail closed), a forged extra record too (3.175046ms)
+✔ the chain alone cannot see dropped newest records (the app-storage anchor does; see client tests) (0.567723ms)
+✔ key rotation: records sealed under an older key id still verify; unknown key ids do not (0.493892ms)
+✔ re-sealing an existing chain after appending keeps it valid; the size limit is enforced (1.802648ms)
+✔ v2 records seal who was assignee and reporter at signing time (0.669628ms)
+✔ v3 records seal sopSnapshot and use site-derived HKDF keys (cross-site replay rejected) (1.577268ms)
 [AuditPulse validator] MVD-1: Cannot read sign-offs of MVD-1: 500
 [AuditPulse validator] x" OR 1=1: That is not a valid Jira issue key (example: MVD-7).
-✔ validator: an issue without evidence is refused with a readable message (4.181407ms)
-✔ validator fails closed when Jira cannot be read (0.745883ms)
-✔ validator fails closed for a malformed issue key (0.306886ms)
-(node:2429817) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/seal.js is not specified and it doesn't parse as CommonJS.
+✔ validator: an issue without evidence is refused with a readable message (4.593653ms)
+✔ validator fails closed when Jira cannot be read (0.661923ms)
+✔ validator fails closed for a malformed issue key (0.352111ms)
+(node:2434418) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/gh/yarisma-projeleri/codegeist/auditpulse/src/services/seal.js is not specified and it doesn't parse as CommonJS.
 Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
 To eliminate this warning, add "type": "module" to /home/gh/yarisma-projeleri/codegeist/auditpulse/package.json.
 (Use `node --trace-warnings ...` to show where the warning was created)
-✔ validator retries a transient 503 on the evidence read before deciding (301.337629ms)
-✔ resolver getIssueAudit without any issue key answers with an error, not a crash (1.416232ms)
-✔ resolvers reject incomplete payloads (0.981804ms)
-✔ saveProjectConfig is refused for non-administrators (0.70792ms)
-✔ getMacroMatrix returns a readable error instead of throwing on bad access (0.709293ms)
-✔ validator allows transition when a valid break-glass override is sealed for the issue (4.239317ms)
-✔ panel getIssueAudit and releaseGateValidator report the exact same score for the same issue (2.191841ms)
-✔ Jira-only reviewer without Confluence access sees the same SOP, valid sign-offs (80/100), and passes gate after signing Peer Review (7.084454ms)
-✔ safety class source is signed risk_classification (then class-[abc] label, never description prose); admin downgrade to CLASS B preserves Peer Review & QA at 100/100 (2.473088ms)
-✔ validator (useAsApp=true) does not issue redundant double Confluence calls on a genuinely missing 404 SOP page (0.694665ms)
-✔ resolveSafetyClass ignores FAIL risk_classification verdicts and break-glass fails closed on malformed NaN timestamp (0.365077ms)
-✔ recordBreakGlass rejects unassigned issues so an unusable override is never written (0.431062ms)
-✔ linkSop rejects same-origin non-Confluence URLs (e.g., Jira issue links) (0.297196ms)
+✔ validator retries a transient 503 on the evidence read before deciding (302.168565ms)
+✔ resolver getIssueAudit without any issue key answers with an error, not a crash (1.502888ms)
+✔ resolvers reject incomplete payloads (0.966563ms)
+✔ saveProjectConfig is refused for non-administrators (0.730122ms)
+✔ getMacroMatrix returns a readable error instead of throwing on bad access (0.788956ms)
+✔ validator allows transition when a valid break-glass override is sealed for the issue (4.730283ms)
+✔ panel getIssueAudit and releaseGateValidator report the exact same score for the same issue (2.854885ms)
+✔ Jira-only reviewer without Confluence access sees the same SOP, valid sign-offs (80/100), and passes gate after signing Peer Review (8.682452ms)
+✔ safety class source is signed risk_classification (then class-[abc] label, never description prose); admin downgrade to CLASS B preserves Peer Review & QA at 100/100 (1.568792ms)
+✔ validator (useAsApp=true) does not issue redundant double Confluence calls on a genuinely missing 404 SOP page (1.613968ms)
+✔ resolveSafetyClass ignores FAIL risk_classification verdicts and break-glass fails closed on malformed NaN timestamp (0.384414ms)
+✔ recordBreakGlass rejects unassigned issues so an unusable override is never written (0.471789ms)
+✔ linkSop rejects same-origin non-Confluence URLs (e.g., Jira issue links) (0.257702ms)
 ℹ tests 89
 ℹ suites 0
-ℹ pass 89
-ℹ fail 0
+ℹ pass 88
+ℹ fail 1
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 537.557035
+ℹ duration_ms 532.488517
+
+✖ failing tests:
+
+test at tests/rovo-handlers.test.mjs:44:1
+✖ rovoEvaluateProject returns gateRule, counts, and blockingIssues with breakGlass/chainBroken fields (2.612413ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /Average score never passes/. Input:
+  
+  'Every change must individually reach threshold 100/100 (Class C always 100/100). No project average is used.'
+  
+      at TestContext.<anonymous> (file:///home/gh/yarisma-projeleri/codegeist/auditpulse/tests/rovo-handlers.test.mjs:49:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'Every change must individually reach threshold 100/100 (Class C always 100/100). No project average is used.',
+    expected: /Average score never passes/,
+    operator: 'match',
+    diff: 'simple'
+  }
