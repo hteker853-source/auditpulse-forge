@@ -4,9 +4,9 @@
 
 Release audits fail on a familiar gap: the ticket says *"QA passed"*, and nobody can show who verified what, against which version of the change, or whether that person was independent. AuditPulse replaces that comment with a signed record, and can stop the Jira transition until the record exists.
 
-**Demo video (3:46, v9: live production Release Gate blocking MED-1 & allowing MED-2 with second signer account / independent agent test, live MCP client, forged-record test): https://youtu.be/sVif2DZfOVM**
+**Demo video (3:46, v10, English captions: live production Release Gate blocking MED-1 & allowing MED-2 with second signer account / independent agent test, live MCP client, forged-record test): https://youtu.be/FAfEgdMIeP4**
 
-![Release gate across a project](docs/screenshots/v6_release_gate.png)
+![Release gate across a project](docs/screenshots/v10_release_gate.png)
 
 ## What makes a control pass
 
@@ -33,13 +33,13 @@ And the rules that stop the usual workarounds:
 
 | MVD-7 blocked (Class C, no SOP, failed QA) | MVD-4 needs evidence | MVD-1 audit ready (Class C, two reviewers) |
 |---|---|---|
-| ![Blocked](docs/screenshots/v7_panel_blocked_masked.png) | ![Needs evidence](docs/screenshots/v7_panel_needs_evidence_masked.png) | ![Ready](docs/screenshots/v7_panel_audit_ready_masked.png) |
+| ![Blocked](docs/screenshots/v10_panel_blocked.png) | ![Needs evidence](docs/screenshots/v10_panel_needs_evidence.png) | ![Ready](docs/screenshots/v10_panel_audit_ready.png) |
 
 ## The gate that actually blocks
 
 `AuditPulse release gate` is a Jira **workflow validator** backed by a Forge function. Add it to any transition of a **company-managed** project (Atlassian does not offer workflow validators in team-managed projects, which is why the panel demo above runs in a team-managed space and the blocked transition below was recorded in a company-managed one). It evaluates the issue live on every attempt and fails closed. This is the real Jira message, shown when someone drags MED-1 to Done:
 
-![Transition failed: AuditPulse release gate](docs/screenshots/v7_gate_blocks_transition.png)
+![Transition failed: AuditPulse release gate](docs/screenshots/v10_gate_blocks_transition.png)
 
 > AuditPulse release gate: MED-1 is not audit ready (40/100). Missing: Risk & Safety Classification, Independent Peer Review, QA Verification.
 
@@ -59,7 +59,7 @@ This applies to the board, the issue view and the REST API alike. For a Jira use
 
 One click publishes a Confluence page with the verdict, the traceability matrix, the full sign-off ledger (who, when, verdict, note, whether the signature is still current) and a SHA-256 digest of the scores and signatures. The page is a snapshot for auditors; the live records stay on the issue as tamper-evident Jira issue properties (see below).
 
-![Evidence pack](docs/screenshots/v6_evidence_pack.png)
+![Evidence pack (captured on an earlier build)](docs/screenshots/v6_evidence_pack.png)
 
 ## Where the signed records live
 
@@ -82,7 +82,7 @@ We did not run paid side-by-side benchmarks against commercial Marketplace apps,
 
 ## Rovo and MCP
 
-Rovo chat in Jira, agent answering for the sample project (screenshot from the live demo site): ![Rovo chat](docs/screenshots/v6_rovo_chat.png)
+Rovo chat in Jira, agent answering for the sample project (screenshot from the live demo site): ![Rovo chat](docs/screenshots/v10_rovo_chat.png)
 
 Video script and what is real footage vs typeset: [docs/video_script.md](docs/video_script.md). Marketplace-readiness drafts: [docs/PRIVACY.md](docs/PRIVACY.md), [docs/SUPPORT.md](docs/SUPPORT.md).
 
@@ -145,11 +145,9 @@ Scopes: read/write Jira work (including issue properties), read Jira users, app 
 
 ## Accessibility
 
-Checked on 2026-12-17 against WCAG 2.0/2.1/2.2 A and AA rules with axe-core 4.x, run on the live Jira project page and on the issue panel of the demo site (the app renders natively in the Jira page, so axe sees its DOM):
+Checked on 2026-12-20 with axe-core against WCAG 2.0/2.1/2.2 A and AA rules on the live demo site: project page, issue panel and the open sign-off dialog, **0 violations** on all three. Form fields have visible labels tied to their controls, and every status is written as text, not colour alone.
 
-- First run found **1 serious issue**: the average-score progress bar had no accessible name. Fixed (`ariaLabel`), re-run: **0 violations** on the project page and **0 violations** on the issue panel.
-- Status is never colour-only: every lozenge carries its text (AUDIT READY, NEEDS EVIDENCE, BLOCKED, PASS, MISSING). Controls are standard Atlassian UI Kit buttons, tabs and tables, which bring keyboard focus handling and visible focus from the platform.
-- **Not done:** no manual screen-reader pass and no scripted keyboard-only walkthrough; axe finds roughly a third of WCAG problems at best. Contrast of UI Kit lozenges is Atlassian's, not ours. The control table is wide; on narrow panels it wraps.
+**Not done:** no manual screen-reader pass and no scripted keyboard-only walkthrough; automated checks find only part of WCAG problems. The Confluence macro was not measured in this run.
 
 ## Security & Privacy
 
