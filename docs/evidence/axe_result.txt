@@ -1,4 +1,4 @@
-axe-core, WCAG 2.0/2.1/2.2 A+AA, live demo site, 2026-12-20 (ortak script: project page, issue panel, open sign-off dialog)
+axe-core, WCAG 2.0/2.1/2.2 A+AA, live demo site, 2026-12-20 (shared script: project page, issue panel, open sign-off dialog)
 proje {"oge": 577, "gecen": 28, "ihlal": []}
 panel {"oge": 191, "gecen": 16, "ihlal": []}
 imza_penceresi {"oge": 50, "gecen": 18, "ihlal": []}
