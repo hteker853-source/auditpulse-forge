@@ -1,6 +1,6 @@
 # Demo video v12: script and captions
 
-**Video v16:** https://youtu.be/w1xwsnJp3MQ · **3 min 23 s** (< 5 min limit) · English narration with burned-in captions.
+**Video v16:** https://youtu.be/hJTMYYuxn4w · **3 min 23 s** (< 5 min limit) · English narration with burned-in captions.
 
 Local cut v19 (media/auditpulse_demo_v19.mp4): gate scenes are recorded from the current build (20 Dec); the dashboard, panel, core-loop, MCP and forged-record footage is older and the last one is labelled so on screen. The YouTube link above stays on v16 until v19 is uploaded.
 
