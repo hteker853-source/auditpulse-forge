@@ -112,6 +112,15 @@ const App = () => {
     loadAudit();
   }, [loadAudit]);
 
+  // Nothing typed for one signature may carry over to the next one.
+  useEffect(() => {
+    if (signoffModalOpen) return;
+    setSignoffNote('');
+    setVerdictOpt(null);
+    setEvidenceRef('');
+    setSafetyClassOpt(null);
+  }, [signoffModalOpen]);
+
   const openSopModal = async () => {
     setModalError('');
     setSopModalOpen(true);
