@@ -134,7 +134,7 @@ Reaching 100 by hand takes three users: the assignee, a peer reviewer and a diff
 
 ```bash
 npm install
-npm test                      # 93 tests (Node >= 22): engine, seal/HKDF chain, shared threshold, 404 anchor, EDIT_ISSUES, break-glass TTL/NaN/unassigned, Jira-only reviewer SOP fallback, safety-class PASS/alignment, Confluence URL validation, client, Rovo/MCP handlers, validator, resolvers, retry, manifest
+npm test                      # 94 tests (Node >= 22): engine, seal/HKDF chain, shared threshold, 404 anchor, EDIT_ISSUES, break-glass TTL/NaN/unassigned, Jira-only reviewer SOP fallback, safety-class PASS/alignment, Confluence URL validation, client, Rovo/MCP handlers, validator, resolvers, retry, manifest
 forge deploy -e development
 forge install -e development  # once for Jira, once for Confluence
 ```

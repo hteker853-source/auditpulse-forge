@@ -2,7 +2,7 @@
 
 **Video v16:** https://youtu.be/w1xwsnJp3MQ · **3 min 18 s** (< 5 min limit) · English narration with burned-in captions.
 
-The gate scenes and the core loop are recorded from the current build (20 Dec); the MCP and forged-record clips are from an earlier build and are labelled so on screen.
+Local cut v17 (media/auditpulse_demo_v17.mp4): the gate scenes, issue panel, core loop (MVD-11) and MCP client are recorded from the current build (20 Dec); the dashboard scene and the forged-record clip are from an earlier build. The YouTube link above is v16 until v17 is uploaded.
 
 1. **Title card** — AuditPulse is a release gate for Jira that only accepts signed, attributable evidence.
 2. **Problem card** — In regulated software, the ticket says QA passed. Nobody can show who verified what, against which version of the change, or whether that person was independent. AuditPulse replaces that comment with a signed record.
@@ -17,4 +17,4 @@ The gate scenes and the core loop are recorded from the current build (20 Dec); 
 11. **Closing card** — Install into Jira + Confluence → Load sample MedVantage scenario → github.com/hteker853-source/auditpulse-forge.
 
 
-**v12 adds:** the core loop on sample issue MVD-8 (link SOP, sign the safety classification, edit the description, signature void), recorded on the current build.
+**Core loop (current build):** the core loop on sample issue the new issue MVD-11 (link SOP, sign the safety classification, edit the description, signature void), recorded on the current build.

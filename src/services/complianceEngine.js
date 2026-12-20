@@ -287,6 +287,8 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
     assignee: fields.assignee?.displayName || 'Unassigned',
     assigneeId,
     safetyClass: safetyClass || 'UNCLASSIFIED',
+    // False when the class comes only from a Jira label: the UI says so next to the value.
+    safetyClassSigned: signoffs.some((r) => r.type === 'risk_classification' && (!r.verdict || r.verdict === 'PASS') && r.safetyClass === safetyClass),
     isClassC,
     fingerprint,
     legacyFingerprint: textFingerprint,

@@ -81,7 +81,7 @@ const MacroApp = () => {
     key: iss.issueKey,
     cells: [
       { key: 'key', content: <Link href={`/browse/${iss.issueKey}`} openNewTab><Strong>{iss.issueKey}</Strong></Link> },
-      { key: 'cls', content: <Text>{iss.safetyClass === 'UNCLASSIFIED' ? 'Unset' : iss.safetyClass}</Text> },
+      { key: 'cls', content: <Text>{iss.safetyClass === 'UNCLASSIFIED' ? 'Unset' : `${iss.safetyClass}${iss.safetyClassSigned ? '' : ' (label)'}`}</Text> },
       { key: 'summary', content: <Text>{iss.summary}</Text> },
       { key: 'score', content: <Text><Strong>{iss.score}/100</Strong></Text> },
       {

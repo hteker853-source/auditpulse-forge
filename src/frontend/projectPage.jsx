@@ -229,7 +229,7 @@ const ProjectDashboard = () => {
     key: iss.issueKey,
     cells: [
       { key: 'key', content: <Link href={`/browse/${iss.issueKey}`} openNewTab><Strong>{iss.issueKey}</Strong></Link> },
-      { key: 'cls', content: <Text><Strong>{iss.safetyClass === 'UNCLASSIFIED' ? '–' : String(iss.safetyClass).replace('CLASS ', '')}</Strong></Text> },
+      { key: 'cls', content: <Text><Strong>{iss.safetyClass === 'UNCLASSIFIED' ? '–' : `${String(iss.safetyClass).replace('CLASS ', '')}${iss.safetyClassSigned ? '' : ' (label)'}`}</Strong></Text> },
       { key: 'summary', content: <Text>{iss.summary}</Text> },
       { key: 'score', content: <Text><Strong>{iss.score}/100</Strong></Text> },
       {

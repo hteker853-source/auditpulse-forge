@@ -385,7 +385,7 @@ const App = () => {
               <Lozenge appearance={audit.breakGlassActive ? 'moved' : gradeAppearance(audit.grade)} isBold>
                 {audit.breakGlassActive ? 'BREAK-GLASS OVERRIDE' : gradeLabel(audit.grade)}
               </Lozenge>
-              <Tag text={audit.safetyClass} color={audit.isClassC ? 'red' : 'purple'} />
+              <Tag text={audit.safetyClass === 'UNCLASSIFIED' || audit.safetyClassSigned ? audit.safetyClass : `${audit.safetyClass} (label, unsigned)`} color={audit.isClassC ? 'red' : 'purple'} />
             </Inline>
             <Inline space="space.100" alignBlock="center">
               <Text><Strong>{audit.score} / 100</Strong></Text>

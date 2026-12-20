@@ -232,5 +232,13 @@ test('linkSop rejects same-origin non-Confluence URLs (e.g., Jira issue links)',
 
 test('the gate never traps a sub-task, such as the remediation item the app creates itself', async () => {
   on('GET', /\/issue\/MVD-9\?fields=summary/, () => json(200, { fields: { issuetype: { subtask: true }, labels: [] } }));
+  on('GET', /\/issue\/MVD-9\/changelog/, () => json(200, { isLast: true, values: [] }));
   assert.deepEqual(await v.validateReleaseTransition({ issue: { key: 'MVD-9' } }), { result: true });
+});
+
+test('a change converted into a sub-task stays inside the gate', async () => {
+  on('GET', /\/issue\/MVD-11\?fields=summary/, () => json(200, { fields: { issuetype: { subtask: true }, labels: [] } }));
+  on('GET', /\/issue\/MVD-11\/changelog/, () => json(200, { isLast: true, values: [{ items: [{ field: 'issuetype', fromString: 'Story', toString: 'Sub-task' }] }] }));
+  const out = await v.validateReleaseTransition({ issue: { key: 'MVD-11' } });
+  assert.equal(out.result, false);
 });
