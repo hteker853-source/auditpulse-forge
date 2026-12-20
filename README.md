@@ -173,7 +173,7 @@ Every check, the trust model and the remaining limits (app-held HMAC key vs. per
 - It does not judge the *content* of a test report; it records who accepted it and when.
 - The signature fingerprint covers summary, description, and linked SOP versions (`sopSnapshot`), not attachments or linked code.
 - The default gate threshold is 100 (strict). A project admin may lower it to as little as 85, which lets a Class A/B change be audit ready while only the 15-point Change Justification is missing; Class C always needs 100.
-- No real external customer or auditor has used the app yet; live Release Gate verification on `auditpulse-dev26.atlassian.net`: `MED-1` is refused at `40/100`, and `MED-2` is now refused at `80/100` because its QA sign-off was made by the person who reported it. A full pass on the current build needs a peer signature from a second account and has not been re-run yet.
+- No real external customer or auditor has used the app yet; live Release Gate verification on `auditpulse-dev26.atlassian.net`: `MED-1` is refused at `40/100`, and `MED-2` is now refused at `80/100` because its QA sign-off was made by the person who reported it. `MED-9`, the same change raised by another account, passes on the current build with a peer signature from a second signer account and is allowed to `Done`.
 
 ## License
 
