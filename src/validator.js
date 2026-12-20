@@ -1,4 +1,4 @@
-import { auditSingleIssue } from './services/atlassianClient';
+import { auditSingleIssue, isOutOfGateScope } from './services/atlassianClient';
 
 /**
  * Jira workflow validator: the release gate that actually blocks. A project administrator adds it
@@ -11,6 +11,7 @@ export const validateReleaseTransition = async ({ issue }) => {
     return { result: false, errorMessage: 'AuditPulse release gate: save the summary or description change first, then have it reviewed and transition again.' };
   }
   try {
+    if (await isOutOfGateScope(issue.key)) return { result: true };
     const audit = await auditSingleIssue(issue.key, { useAsApp: true });
     if (audit.grade === 'AUDIT_READY' || audit.breakGlassActive) return { result: true };
     const missing = audit.missingControls.map((c) => c.name).join(', ');

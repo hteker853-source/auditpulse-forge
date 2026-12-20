@@ -390,6 +390,15 @@ async function isAppRemediation(issue) {
   return res.ok && (await res.json())?.value?.seal === sealRemediation(issue);
 }
 
+/** Sub-tasks and sealed remediation items are outside the gate, in the validator exactly as in the project scan. */
+export async function isOutOfGateScope(issueKey) {
+  const res = await withRetry(api.asApp()).requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary,description,issuetype,labels`);
+  if (!res.ok) return false; // unreadable: evaluate it, which fails closed
+  const issue = { key: issueKey, fields: (await res.json()).fields || {} };
+  if (issue.fields.issuetype?.subtask === true) return true;
+  return (issue.fields.labels || []).includes(REMEDIATION_LABEL) && isAppRemediation(issue);
+}
+
 /**
  * Evaluates every change in a project (cursor pagination). Sub-tasks and AuditPulse remediation
  * items are out of scope. If the scan is truncated the release gate fails closed.
@@ -652,7 +661,7 @@ export async function recordBreakGlassOverride(rawIssueKey, justification, { rev
     sopSnapshot: sopSnapshotFor(approvedSops),
   };
 
-  await appendRecord(issueKey, record, origin, async () => true);
+  const recoveredByOverride = await appendRecord(issueKey, record, origin, async () => true);
 
   await client.requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
     method: 'POST',
@@ -661,7 +670,7 @@ export async function recordBreakGlassOverride(rawIssueKey, justification, { rev
       body: {
         type: 'doc',
         version: 1,
-        content: [{ type: 'paragraph', content: [{ type: 'text', text: `AuditPulse [BREAK-GLASS OVERRIDE]: Emergency transition authorized by ${user.displayName}. Post-release remediation required. Justification: ${cleanNote}` }] }],
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: `${recoveredByOverride ? '[CHAIN RECOVERY by Project Admin] ' : ''}AuditPulse [BREAK-GLASS OVERRIDE]: Emergency transition authorized by ${user.displayName}. Post-release remediation required. Justification: ${cleanNote}` }] }],
       },
     }),
   });

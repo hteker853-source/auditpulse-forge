@@ -530,7 +530,7 @@ const App = () => {
               const sopOk = r.v < 3 || r.sopSnapshot === undefined || r.sopSnapshot === audit.sopSnapshot;
               const superseded = audit.signoffs.slice(audit.signoffs.indexOf(r) + 1).some((later) => later.type === r.type);
               const selfSigned = r.type !== 'risk_classification' && r.type !== 'break_glass' && r.approverId && (r.approverId === audit.assigneeId || r.approverId === r.assigneeAtSign);
-              const dead = !fpOk ? 'VOID (edited)' : !sopOk ? 'VOID (SOP updated)' : superseded ? 'SUPERSEDED' : selfSigned ? 'NOT COUNTED (assignee)' : '';
+              const dead = !fpOk ? 'VOID (edited)' : !sopOk ? 'VOID (SOP updated)' : superseded ? 'SUPERSEDED' : r.type === 'break_glass' && !audit.breakGlassActive ? 'NOT IN FORCE' : selfSigned ? 'NOT COUNTED (assignee)' : '';
               const stateTag = dead || r.verdict;
               const stateApp = dead ? 'moved' : r.verdict === 'PASS' ? 'success' : 'removed';
               return (

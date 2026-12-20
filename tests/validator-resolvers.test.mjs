@@ -229,3 +229,8 @@ test('linkSop rejects same-origin non-Confluence URLs (e.g., Jira issue links)',
     /Confluence page/
   );
 });
+
+test('the gate never traps a sub-task, such as the remediation item the app creates itself', async () => {
+  on('GET', /\/issue\/MVD-9\?fields=summary/, () => json(200, { fields: { issuetype: { subtask: true }, labels: [] } }));
+  assert.deepEqual(await v.validateReleaseTransition({ issue: { key: 'MVD-9' } }), { result: true });
+});

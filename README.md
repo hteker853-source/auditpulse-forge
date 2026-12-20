@@ -134,7 +134,7 @@ Reaching 100 by hand takes three users: the assignee, a peer reviewer and a diff
 
 ```bash
 npm install
-npm test                      # 92 tests (Node >= 22): engine, seal/HKDF chain, shared threshold, 404 anchor, EDIT_ISSUES, break-glass TTL/NaN/unassigned, Jira-only reviewer SOP fallback, safety-class PASS/alignment, Confluence URL validation, client, Rovo/MCP handlers, validator, resolvers, retry, manifest
+npm test                      # 93 tests (Node >= 22): engine, seal/HKDF chain, shared threshold, 404 anchor, EDIT_ISSUES, break-glass TTL/NaN/unassigned, Jira-only reviewer SOP fallback, safety-class PASS/alignment, Confluence URL validation, client, Rovo/MCP handlers, validator, resolvers, retry, manifest
 forge deploy -e development
 forge install -e development  # once for Jira, once for Confluence
 ```
@@ -143,7 +143,7 @@ Teamwork Graph: not used. Related-page suggestions are not claimed; evidence com
 
 Scopes: read/write Jira work (including issue properties), read Jira users, app storage (gate threshold), read Confluence pages and labels, search Confluence, and write pages (only for the evidence pack).
 
-- **Sub-tasks are outside the project gate.** "Every change" means every non-sub-task issue; do real changes as issues, not sub-tasks.
+- **Sub-tasks are outside the project gate and the workflow validator.** "Every change" means every non-sub-task issue; do real changes as issues, not sub-tasks.
 - **Records are bound to the issue key and site address.** Moving an issue, renaming a project key or changing the site URL makes its earlier signatures fail verification; they must be signed again.
 - **Jira size limit.** The sign-off chain lives in one issue property (32,768 characters): roughly 20 to 40 records per issue depending on note length. When it is full, nothing more is recorded and the app says so.
 - **Gate visibility.** The project gate evaluates the issues the calling user can see; with issue security levels, hidden issues are not counted.
