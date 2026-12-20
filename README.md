@@ -4,7 +4,7 @@
 
 Release audits fail on a familiar gap: the ticket says *"QA passed"*, and nobody can show who verified what, against which version of the change, or whether that person was independent. AuditPulse replaces that comment with a signed record, and can stop the Jira transition until the record exists.
 
-**Demo video (3:18, v16, English captions: live production Release Gate blocking MED-1 & allowing MED-2 with second signer account / independent agent test, live MCP client, forged-record test): https://youtu.be/w1xwsnJp3MQ**
+**Demo video (English captions: live production release gate, MCP client, forged-record test): https://youtu.be/w1xwsnJp3MQ**
 
 ![Release gate across a project](docs/screenshots/v10_release_gate.png)
 
@@ -173,7 +173,7 @@ Every check, the trust model and the remaining limits (app-held HMAC key vs. per
 - It does not judge the *content* of a test report; it records who accepted it and when.
 - The signature fingerprint covers summary, description, and linked SOP versions (`sopSnapshot`), not attachments or linked code.
 - The default gate threshold is 100 (strict). A project admin may lower it to as little as 85, which lets a Class A/B change be audit ready while only the 15-point Change Justification is missing; Class C always needs 100.
-- No real external customer or auditor has used the app yet; live end-to-end Release Gate verification on `auditpulse-dev26.atlassian.net` (`MED-1` blocked at `40/100`; `MED-2` `CLASS B` allowed to `Done` at `100/100`) used a second signer account (independent agent test). On the live demo site (`auditpulse-dev26.atlassian.net`), the app owner account was added to the `MED` `Administrators` project role to authorize the Project Admin safety-class alignment (`CLASS C → CLASS B`).
+- No real external customer or auditor has used the app yet; live Release Gate verification on `auditpulse-dev26.atlassian.net`: `MED-1` is refused at `40/100`, and `MED-2` is now refused at `80/100` because its QA sign-off was made by the person who reported it. A full pass on the current build needs a peer signature from a second account and has not been re-run yet.
 
 ## License
 
