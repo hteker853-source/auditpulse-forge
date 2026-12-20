@@ -17,4 +17,4 @@ Local cut v17 (media/auditpulse_demo_v17.mp4): the gate scenes, issue panel, cor
 11. **Closing card** — Install into Jira + Confluence → Load sample MedVantage scenario → github.com/hteker853-source/auditpulse-forge.
 
 
-**Core loop (current build):** the core loop on sample issue the new issue MVD-11 (link SOP, sign the safety classification, edit the description, signature void), recorded on the current build.
+**Core loop (current build):** the core loop on the new sample issue MVD-11 (link SOP, sign the safety classification, edit the description, signature void), recorded on the current build.
