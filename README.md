@@ -4,7 +4,7 @@
 
 Release audits fail on a familiar gap: the ticket says *"QA passed"*, and nobody can show who verified what, against which version of the change, or whether that person was independent. AuditPulse replaces that comment with a signed record, and can stop the Jira transition until the record exists.
 
-**Demo video (3:21, v15, English captions: live production Release Gate blocking MED-1 & allowing MED-2 with second signer account / independent agent test, live MCP client, forged-record test): https://youtu.be/wRNEii3h6hE**
+**Demo video (3:18, v16, English captions: live production Release Gate blocking MED-1 & allowing MED-2 with second signer account / independent agent test, live MCP client, forged-record test): https://youtu.be/w1xwsnJp3MQ**
 
 ![Release gate across a project](docs/screenshots/v10_release_gate.png)
 

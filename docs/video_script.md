@@ -1,8 +1,8 @@
 # Demo video v12: script and captions
 
-**Video v15:** https://youtu.be/wRNEii3h6hE · **3 min 21 s** (< 5 min limit) · English narration with burned-in captions.
+**Video v16:** https://youtu.be/w1xwsnJp3MQ · **3 min 18 s** (< 5 min limit) · English narration with burned-in captions.
 
-**Honest note on footage:** The project dashboard, issue panel, Rovo chat, and both live production Release Gate transitions (`MED-1` blocked at `40/100` and `MED-2` allowed to `Done` at `100/100 Class B`, with `Independent Peer Review` signed by a second signer account during an independent agent test) are real screen captures of the live Forge demo sites (account names and e-mail addresses masked). The two gate transitions and the admin, MCP and tamper scenes were recorded on an earlier build; the MCP and tamper clips say so on screen. The MCP scene is a live real-time recording of the external client (`docs/evidence/mcp_client.py`) running against the production app (`docs/evidence/transcript_recorded_run.txt` covers the 4 core tools; `suggest-approved-sops` was added subsequently with unit tests). The tamper scene is a live recording of writing a forged sign-off via Jira REST and showing the panel's HMAC tamper-detection banner.
+The gate scenes and the core loop are recorded from the current build (20 Dec); the MCP and forged-record clips are from an earlier build and are labelled so on screen.
 
 1. **Title card** — AuditPulse is a release gate for Jira that only accepts signed, attributable evidence.
 2. **Problem card** — In regulated software, the ticket says QA passed. Nobody can show who verified what, against which version of the change, or whether that person was independent. AuditPulse replaces that comment with a signed record.
