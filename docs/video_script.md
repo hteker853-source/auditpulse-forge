@@ -1,6 +1,6 @@
 # Demo video v12: script and captions
 
-**Video v12:** https://youtu.be/VErBzcrt3bs · **3 min 33 s** (< 5 min limit) · English narration with burned-in captions.
+**Video v14:** https://youtu.be/dQDnsOL23_U · **3 min 19 s** (< 5 min limit) · English narration with burned-in captions.
 
 **Honest note on footage:** The project dashboard, issue panel, Rovo chat, and both live production Release Gate transitions (`MED-1` blocked at `40/100` and `MED-2` allowed to `Done` at `100/100 Class B`, with `Independent Peer Review` signed by a second signer account during an independent agent test) are real screen captures of the live Forge demo sites (account names and e-mail addresses masked). The two gate transitions and the admin, MCP and tamper scenes were recorded on an earlier build; the MCP and tamper clips say so on screen. The MCP scene is a live real-time recording of the external client (`docs/evidence/mcp_client.py`) running against the production app (`docs/evidence/transcript_recorded_run.txt` covers the 4 core tools; `suggest-approved-sops` was added subsequently with unit tests). The tamper scene is a live recording of writing a forged sign-off via Jira REST and showing the panel's HMAC tamper-detection banner.
 
