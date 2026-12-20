@@ -10,7 +10,7 @@ Short version is in the README. Independence and trust model first:
 - **Demo data.** Sign-offs written by the sample loader carry a `demo` flag, are written only onto issues whose text is exactly the sample text, and count only on issues labelled `auditpulse-demo`.
 - **Gate scope.** Only remediation items the app itself created (sealed marker) are left out of the project gate; adding the label by hand does not hide a change.
 - **Procedure titles.** A linked page the viewer cannot read is counted but shown as *Restricted procedure*.
-- **Checked 2026-12-20:** 92 automated tests, `eslint` and `forge lint` clean.
+- **Checked 2026-12-20:** 93 automated tests, `eslint` and `forge lint` clean.
 - **Evidence pack digest.** The SHA-256 on the evidence page is an integrity hint, not an authenticity proof: someone who can edit the page can recompute it.
 
 
