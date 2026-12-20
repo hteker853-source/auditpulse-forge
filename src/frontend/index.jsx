@@ -432,14 +432,14 @@ const App = () => {
             };
             const primaryIsSop = nextGap?.remediationType === 'sop';
             const needsIndependentReviewer = nextGap?.id === 'peer_review' || nextGap?.id === 'qa_verification';
-            const isAssignee = Boolean(audit.assigneeId && audit.currentUserAccountId && audit.assigneeId === audit.currentUserAccountId);
+            const isAssignee = Boolean(audit.currentUserAccountId && (audit.assigneeId === audit.currentUserAccountId || audit.reporterId === audit.currentUserAccountId));
             const primaryIsSign = nextGap?.remediationType === 'signoff' && !(needsIndependentReviewer && isAssignee);
             return (
               <Stack space="space.100">
                 {nextGap ? (
                   <Text>
                     <Strong>Next step:</Strong> {nextGap.name} — {nextGap.evidence}
-                    {needsIndependentReviewer && isAssignee ? ' You are the assignee on this change — ask an independent peer or QA reviewer to sign.' : ''}
+                    {needsIndependentReviewer && isAssignee ? ' You are the assignee or reporter of this change — ask an independent peer or QA reviewer to sign.' : ''}
                     {nextGap.remediationType === 'edit' ? ' Edit the Jira issue description to add at least 60 characters of rationale.' : ''}
                   </Text>
                 ) : (
@@ -530,7 +530,8 @@ const App = () => {
               const sopOk = r.v < 3 || r.sopSnapshot === undefined || r.sopSnapshot === audit.sopSnapshot;
               const superseded = audit.signoffs.slice(audit.signoffs.indexOf(r) + 1).some((later) => later.type === r.type);
               const selfSigned = r.type !== 'risk_classification' && r.type !== 'break_glass' && r.approverId && (r.approverId === audit.assigneeId || r.approverId === r.assigneeAtSign);
-              const dead = !fpOk ? 'VOID (edited)' : !sopOk ? 'VOID (SOP updated)' : superseded ? 'SUPERSEDED' : r.type === 'break_glass' && !audit.breakGlassActive ? 'NOT IN FORCE' : selfSigned ? 'NOT COUNTED (assignee)' : '';
+              const byReporter = r.type !== 'risk_classification' && r.type !== 'break_glass' && r.approverId && (r.approverId === audit.reporterId || r.approverId === r.reporterAtSign);
+              const dead = !fpOk ? 'VOID (edited)' : !sopOk ? 'VOID (SOP updated)' : superseded ? 'SUPERSEDED' : r.type === 'break_glass' && !audit.breakGlassActive ? 'NOT IN FORCE' : selfSigned ? 'NOT COUNTED (assignee)' : byReporter ? 'NOT COUNTED (reporter)' : '';
               const stateTag = dead || r.verdict;
               const stateApp = dead ? 'moved' : r.verdict === 'PASS' ? 'success' : 'removed';
               return (

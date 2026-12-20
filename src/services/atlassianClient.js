@@ -495,14 +495,14 @@ export async function linkSopToIssue(rawIssueKey, sopUrl, sopTitle, { useAsApp =
   return auditSingleIssue(issueKey, { useAsApp });
 }
 
-/** True if the Jira changelog shows this account as an earlier assignee. Fails closed when it cannot be read. */
-async function wasEverAssignee(client, issueKey, accountId) {
+/** True if the Jira changelog shows this account as an earlier assignee or reporter. Fails closed when it cannot be read. */
+async function wasEverAssigneeOrReporter(client, issueKey, accountId) {
   for (let startAt = 0, page = 0; page < 20; page++) {
     const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/changelog?startAt=${startAt}&maxResults=100`);
     if (!res.ok) throw new Error(`Cannot read the history of ${issueKey}, so independence cannot be shown: ${res.status}`);
     const data = await res.json();
     const values = data.values || [];
-    if (values.some((h) => (h.items || []).some((i) => i.field === 'assignee' && (i.from === accountId || i.to === accountId)))) return true;
+    if (values.some((h) => (h.items || []).some((i) => (i.field === 'assignee' || i.field === 'reporter') && (i.from === accountId || i.to === accountId)))) return true;
     startAt += values.length;
     if (data.isLast !== false || !values.length) return false;
   }
@@ -517,6 +517,9 @@ export function ledgerState(audit, record, index) {
   if (audit.signoffs.slice(index + 1).some((r) => r.type === record.type)) return 'Superseded by a later record';
   if (record.type !== 'risk_classification' && record.approverId && (record.approverId === audit.assigneeId || record.approverId === record.assigneeAtSign)) {
     return 'Not counted (signer is the assignee)';
+  }
+  if (record.type !== 'risk_classification' && record.approverId && (record.approverId === audit.reporterId || record.approverId === record.reporterAtSign)) {
+    return 'Not counted (signer is the reporter)';
   }
   return record.verdict === 'PASS' ? 'Current' : 'Current (FAIL)';
 }
@@ -559,8 +562,11 @@ export async function recordEvidenceSignoff(rawIssueKey, evidenceType, note, { s
   if (evidenceType !== 'risk_classification' && issue.fields.assignee?.accountId === user.accountId) {
     throw new Error('Segregation of duties: the assignee cannot sign off their own change.');
   }
-  if (evidenceType !== 'risk_classification' && (await wasEverAssignee(client, issueKey, user.accountId))) {
-    throw new Error('Segregation of duties: you were an assignee of this change earlier, so you cannot review it.');
+  if (evidenceType !== 'risk_classification' && issue.fields.reporter?.accountId === user.accountId) {
+    throw new Error('Segregation of duties: the reporter cannot sign off a change they raised.');
+  }
+  if (evidenceType !== 'risk_classification' && (await wasEverAssigneeOrReporter(client, issueKey, user.accountId))) {
+    throw new Error('Segregation of duties: you were the reporter or an assignee of this change earlier, so you cannot review it.');
   }
 
   const [chain, linkedPages] = await Promise.all([readSignoffs(issueKey, origin), fetchLinkedPages(client, issueKey, origin, undefined, undefined, { strict: true })]);
@@ -645,12 +651,16 @@ export async function recordBreakGlassOverride(rawIssueKey, justification, { rev
     throw new Error('Segregation of duties: an administrator cannot authorize a break-glass override on their own assigned issue.');
   }
 
+  if (issue.fields.reporter?.accountId === user.accountId) {
+    throw new Error('Segregation of duties: an administrator cannot authorize a break-glass override on a change they reported.');
+  }
+
   const [chain, linkedPages] = await Promise.all([readSignoffs(issueKey, origin), fetchLinkedPages(client, issueKey, origin, undefined, undefined, { strict: true })]);
   assertStillReviewed(reviewed, issue, linkedPages);
   const approvedSops = linkedPages.filter((p) => (p.labels || []).some((l) => SOP_LABELS.includes(String(l).toLowerCase())));
 
-  if (await wasEverAssignee(client, issueKey, user.accountId)) {
-    throw new Error('Segregation of duties: you were an assignee of this change earlier, so you cannot override its gate.');
+  if (await wasEverAssigneeOrReporter(client, issueKey, user.accountId)) {
+    throw new Error('Segregation of duties: you were the reporter or an assignee of this change earlier, so you cannot override its gate.');
   }
   const record = {
     id: crypto.randomUUID(),

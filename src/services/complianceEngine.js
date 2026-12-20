@@ -141,6 +141,7 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
   // Records written by the sample-data loader only count on issues that carry the demo label.
   signoffs = (signoffs || []).filter((r) => !r.demo || labels.includes('auditpulse-demo'));
   const assigneeId = fields.assignee?.accountId || null;
+  const reporterId = fields.reporter?.accountId || null;
   const fingerprint = changeFingerprint(issue);
   const textFingerprint = legacyFingerprint(issue);
   const safetyClass = resolveSafetyClass(signoffs, labels);
@@ -154,7 +155,7 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
   const risk = latest(signoffs, 'risk_classification');
   const riskState = reviewState(risk, fingerprint, currentSopSnapshot, textFingerprint);
 
-  // Peer review and QA must come from someone other than the assignee (segregation of duties).
+  // Peer review and QA must come from someone other than the assignee and the reporter (segregation of duties).
   let sodViolation = false;
   const independent = (record, state, label) => {
     if (!state.ok) return { passed: false, evidence: reviewEvidence(label, record, state) };
@@ -164,6 +165,10 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
     if (record.approverId === assigneeId || (record.assigneeAtSign && record.approverId === record.assigneeAtSign)) {
       sodViolation = true;
       return { passed: false, sod: true, evidence: `Segregation of duties: ${record.approverName} is the assignee and cannot approve their own change.` };
+    }
+    if (record.approverId === reporterId || (record.reporterAtSign && record.approverId === record.reporterAtSign)) {
+      sodViolation = true;
+      return { passed: false, sod: true, evidence: `Segregation of duties: ${record.approverName} reported this change and cannot approve it.` };
     }
     return { passed: true, evidence: reviewEvidence(label, record, state) };
   };
@@ -254,10 +259,11 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
   const bgAgeMs = Number.isFinite(bgTs) ? Date.now() - bgTs : NaN;
   const bgExpired = Boolean(bg && (!Number.isFinite(bgAgeMs) || bgAgeMs < 0 || bgAgeMs > BREAK_GLASS_TTL_MS));
   const bgNotSelf = Boolean(bg && assigneeId && bg.approverId !== assigneeId && (!bg.assigneeAtSign || bg.approverId !== bg.assigneeAtSign));
+  const bgNotReporter = Boolean(bg && bg.approverId !== reporterId && (!bg.reporterAtSign || bg.approverId !== bg.reporterAtSign));
   const bgOverruled = Boolean(bg && signoffs.slice(signoffs.lastIndexOf(bg) + 1).some((r) => r.verdict === 'FAIL'));
   const bgSopOk = Boolean(bg && (bg.v < 3 || bg.sopSnapshot === undefined || bg.sopSnapshot === currentSopSnapshot));
   const breakGlassActive = Boolean(
-    bg && bg.verdict === 'OVERRIDE' && bg.approverId && fpMatches(bg.fingerprint, fingerprint, textFingerprint) && bgNotSelf && bgSopOk && !bgOverruled && !bgExpired && !ready
+    bg && bg.verdict === 'OVERRIDE' && bg.approverId && fpMatches(bg.fingerprint, fingerprint, textFingerprint) && bgNotSelf && bgNotReporter && bgSopOk && !bgOverruled && !bgExpired && !ready
   );
   const breakGlass = breakGlassActive
     ? {
@@ -286,6 +292,7 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
     priority: fields.priority?.name || 'Medium',
     assignee: fields.assignee?.displayName || 'Unassigned',
     assigneeId,
+    reporterId,
     safetyClass: safetyClass || 'UNCLASSIFIED',
     // False when the class comes only from a Jira label: the UI says so next to the value.
     safetyClassSigned: signoffs.some((r) => r.type === 'risk_classification' && (!r.verdict || r.verdict === 'PASS') && r.safetyClass === safetyClass),

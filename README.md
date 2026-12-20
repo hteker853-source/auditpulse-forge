@@ -17,15 +17,15 @@ AuditPulse never infers approval from prose. Comments, attachment names and sub-
 | Change justification | 15 | The description records the rationale |
 | Risk and safety classification | 20 | A signed-in person recorded IEC 62304 class A, B or C |
 | Approved procedure linked | 25 | A linked Confluence page on the same site carries the label `sop` or `approved-sop` |
-| Independent peer review | 20 | Signed by someone other than the assignee |
-| QA verification | 20 | Signed by someone other than the assignee, naming a test report or run |
+| Independent peer review | 20 | Signed by someone other than the assignee and the reporter |
+| QA verification | 20 | Signed by someone other than the assignee and the reporter, naming a test report or run |
 
 And the rules that stop the usual workarounds:
 
 - **Signatures are bound to the change and SOP version (v3).** Each sign-off stores a SHA-256 fingerprint of the summary and description plus a snapshot of the linked Confluence SOP page versions (`sopSnapshot`). Edit the ticket or publish a new SOP version and earlier sign-offs are automatically voided.
 - **Per-site cryptographic isolation.** v3 records are sealed with a site-derived HKDF-SHA256 key (`siteOrigin`), rejecting chains replayed from another Jira site.
 - **A later FAIL revokes an earlier PASS** and blocks the change.
-- **Segregation of duties.** The assignee (at signing time and at evaluation time) cannot sign their own peer review or QA, and neither can anyone the Jira changelog shows as an earlier assignee, so reassigning a change to a colleague does not turn its author into an independent reviewer.
+- **Segregation of duties.** The assignee and the reporter (at signing time and at evaluation time) cannot sign their own peer review or QA, and neither can anyone the Jira changelog shows as an earlier assignee, so reassigning a change to a colleague does not turn its author into an independent reviewer.
 - **Four eyes for every class.** Peer review and QA must be signed by different reviewers; Class C also needs every control to pass.
 - **The safety class cannot be quietly lowered.** Only a project administrator can downgrade it, and the downgrade is recorded.
 - **Audited emergency break-glass.** A project administrator can unblock an urgent hotfix transition with a ≥30-character justification sealed into the same v3 chain. A FAIL recorded afterwards cancels the override. Controls are never faked as passed, and post-release audit gaps remain flagged.
@@ -74,7 +74,7 @@ We did not run paid side-by-side benchmarks against commercial Marketplace apps,
 | Blocks Jira transition live | Yes (field/permission checks) | Varies (some are status-only) | **Yes** (`jira:workflowValidator`, fail-closed) |
 | Voids approval if ticket text changes | No | Often manual re-approval | **Automatic** (SHA-256 summary+description fingerprint) |
 | Voids approval if linked Confluence SOP updates | No | Rarely | **Automatic** (v3 `sopSnapshot` version binding) |
-| Enforces four-eyes + assignee independence | Manual workflow rules | Configurable in some paid tiers | **Built-in** (peer ≠ QA ≠ assignee at sign & eval time) |
+| Enforces four-eyes + assignee independence | Manual workflow rules | Configurable in some paid tiers | **Built-in** (peer ≠ QA, neither the assignee nor the reporter) |
 | Tamper-evident chain + per-site HKDF key | No | Varies (often external DB/egress) | **Yes** (HMAC-SHA256 chain, HKDF site key, rollback anchor, zero egress) |
 | Audited emergency break-glass | Manual transition bypass | Varies | **Yes** (Project Admin only, ≥30-char sealed justification, no fake score) |
 | Rovo Agent & MCP (read/remediate, never sign) | No | Rare | **Yes** (`rovo:agent` + `rovo:mcp`, signing strictly human-only) |
@@ -128,13 +128,13 @@ The engine (`src/services/complianceEngine.js`) is a pure function with no LLM a
 4. Assign the issue to someone else, then record risk classification, peer review and QA.
 5. Add the **AuditPulse release gate** validator to your *Done* transition (**Project Settings → Workflows**) and try to move an incomplete issue.
 
-Reaching 100 by hand takes three users: the assignee, a peer reviewer and a different QA signer (a free developer site has room). With fewer, use the sample issues.
+Reaching 100 by hand takes the change's assignee and reporter (one person or two) plus a peer reviewer and a different QA signer (a free developer site has room). With fewer, use the sample issues.
 
 ## Develop
 
 ```bash
 npm install
-npm test                      # 94 tests (Node >= 22): engine, seal/HKDF chain, shared threshold, 404 anchor, EDIT_ISSUES, break-glass TTL/NaN/unassigned, Jira-only reviewer SOP fallback, safety-class PASS/alignment, Confluence URL validation, client, Rovo/MCP handlers, validator, resolvers, retry, manifest
+npm test                      # 96 tests (Node >= 22): engine, seal/HKDF chain, shared threshold, 404 anchor, EDIT_ISSUES, break-glass TTL/NaN/unassigned, Jira-only reviewer SOP fallback, safety-class PASS/alignment, Confluence URL validation, client, Rovo/MCP handlers, validator, resolvers, retry, manifest
 forge deploy -e development
 forge install -e development  # once for Jira, once for Confluence
 ```
@@ -156,7 +156,7 @@ Checked on 2026-12-20 with axe-core against WCAG 2.0/2.1/2.2 A and AA rules on t
 
 ## Security & Privacy
 
-No external network egress (enforced by a manifest test) · least-privilege scopes (no admin or delete scope) · HMAC-sealed, chained sign-offs with a rollback anchor, a quarantine copy of any tampered history, and four-eyes (peer review and QA by different people, never the assignee) · input validation on every key and text field · 8 high `npm audit` findings, all one transitive `prosemirror-view` advisory inside Forge UI packages, listed rather than hidden · secret scan of the full git history: no findings.
+No external network egress (enforced by a manifest test) · least-privilege scopes (no admin or delete scope) · HMAC-sealed, chained sign-offs with a rollback anchor, a quarantine copy of any tampered history, and four-eyes (peer review and QA by different people, never the assignee or reporter) · input validation on every key and text field · 8 high `npm audit` findings, all one transitive `prosemirror-view` advisory inside Forge UI packages, listed rather than hidden · secret scan of the full git history: no findings.
 
 Every check, the trust model and the remaining limits (app-held HMAC key vs. personal PKI, evidence-pack digest is only a hint) are in [docs/SECURITY.md](docs/SECURITY.md); a draft privacy statement is in [docs/PRIVACY.md](docs/PRIVACY.md).
 

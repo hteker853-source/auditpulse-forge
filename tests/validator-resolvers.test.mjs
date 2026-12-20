@@ -98,7 +98,7 @@ test('Jira-only reviewer without Confluence access sees the same SOP, valid sign
       attachment: [],
       project: { key: 'MED' },
       assignee: { accountId: 'dev-1', displayName: 'Developer' },
-      reporter: { accountId: 'owner-1', displayName: 'Owner' },
+      reporter: { accountId: 'pm-1', displayName: 'Product Manager' },
       issuetype: { name: 'Task' },
     },
   };
@@ -107,12 +107,12 @@ test('Jira-only reviewer without Confluence access sees the same SOP, valid sign
     {
       id: 'r1', type: 'risk_classification', verdict: 'PASS', safetyClass: 'CLASS B', downgradeApproved: false,
       evidenceRef: '', approverId: 'owner-1', approverName: 'Owner', note: 'Assessed as Class B.',
-      fingerprint: fp, timestamp: new Date().toISOString(), v: 3, assigneeAtSign: 'dev-1', reporterAtSign: 'owner-1', sopSnapshot: '524289:v1',
+      fingerprint: fp, timestamp: new Date().toISOString(), v: 3, assigneeAtSign: 'dev-1', reporterAtSign: 'pm-1', sopSnapshot: '524289:v1',
     },
     {
       id: 'r2', type: 'qa_verification', verdict: 'PASS', safetyClass: '', downgradeApproved: false,
       evidenceRef: 'TLS-SCAN-2026', approverId: 'owner-1', approverName: 'Owner', note: 'TLS 1.3 scan passed.',
-      fingerprint: fp, timestamp: new Date().toISOString(), v: 3, assigneeAtSign: 'dev-1', reporterAtSign: 'owner-1', sopSnapshot: '524289:v1',
+      fingerprint: fp, timestamp: new Date().toISOString(), v: 3, assigneeAtSign: 'dev-1', reporterAtSign: 'pm-1', sopSnapshot: '524289:v1',
     },
   ], process.env.AUDITPULSE_SIGNING_KEY, 'k1', 'https://x.atlassian.net');
 
@@ -166,7 +166,7 @@ test('safety class source is signed risk_classification (then class-[abc] label,
       status: { name: 'Backlog' },
       labels: ['class-b'],
       assignee: { accountId: 'dev-1', displayName: 'Dev' },
-      reporter: { accountId: 'owner-1', displayName: 'Owner' },
+      reporter: { accountId: 'pm-1', displayName: 'Product Manager' },
     },
   };
   const fp = changeFingerprint(issue);
@@ -241,4 +241,34 @@ test('a change converted into a sub-task stays inside the gate', async () => {
   on('GET', /\/issue\/MVD-11\/changelog/, () => json(200, { isLast: true, values: [{ items: [{ field: 'issuetype', fromString: 'Story', toString: 'Sub-task' }] }] }));
   const out = await v.validateReleaseTransition({ issue: { key: 'MVD-11' } });
   assert.equal(out.result, false);
+});
+
+test('the reporter cannot review their own change, even when someone else is the assignee', async () => {
+  const { evaluateIssue, changeFingerprint } = await import('../src/services/complianceEngine.js');
+  const issue = { ...ISSUE, fields: { ...ISSUE.fields, assignee: { accountId: 'dev-1' }, reporter: { accountId: 'author-1' } } };
+  const sign = (type, approverId) => ({ id: type, type, verdict: 'PASS', evidenceRef: 'RUN-1', approverId, approverName: approverId, note: 'Reviewed carefully.', fingerprint: changeFingerprint(issue), timestamp: new Date().toISOString(), v: 3, assigneeAtSign: 'dev-1', reporterAtSign: 'author-1', sopSnapshot: '' });
+  const own = evaluateIssue({ issue, signoffs: [sign('peer_review', 'author-1'), sign('qa_verification', 'qa-1')], linkedPages: [], threshold: 90 });
+  const peer = own.controls.find((c) => c.id === 'peer_review');
+  assert.equal(peer.passed, false);
+  assert.match(peer.evidence, /reported this change/);
+  // Changing the reporter field afterwards does not rescue the signature.
+  const moved = { ...issue, fields: { ...issue.fields, reporter: { accountId: 'other-1' } } };
+  assert.equal(evaluateIssue({ issue: moved, signoffs: [sign('peer_review', 'author-1')], linkedPages: [], threshold: 90 }).controls.find((c) => c.id === 'peer_review').passed, false);
+});
+
+test('the sign-off resolver refuses the reporter, and an account that was the reporter earlier', async () => {
+  reset();
+  on('GET', /\/serverInfo$/, () => json(200, { baseUrl: 'https://x.atlassian.net' }));
+  on('GET', /\/myself$/, () => json(200, { accountId: 'author-1', displayName: 'Author' }));
+  on('GET', /\/mypermissions\?/, () => json(200, { permissions: { EDIT_ISSUES: { havePermission: true } } }));
+  const call = () => r.handler.recordSignoff({ context: { extension: { issue: { key: 'MVD-1' } } }, payload: { evidenceType: 'peer_review', note: 'Reviewed the whole change.' } });
+  on('GET', /\/issue\/MVD-1\?fields=/, () => json(200, { ...ISSUE, fields: { ...ISSUE.fields, reporter: { accountId: 'author-1' } } }));
+  await assert.rejects(call(), /reporter cannot sign off/);
+  reset();
+  on('GET', /\/serverInfo$/, () => json(200, { baseUrl: 'https://x.atlassian.net' }));
+  on('GET', /\/myself$/, () => json(200, { accountId: 'author-1', displayName: 'Author' }));
+  on('GET', /\/mypermissions\?/, () => json(200, { permissions: { EDIT_ISSUES: { havePermission: true } } }));
+  on('GET', /\/issue\/MVD-1\?fields=/, () => json(200, { ...ISSUE, fields: { ...ISSUE.fields, reporter: { accountId: 'other-1' } } }));
+  on('GET', /\/issue\/MVD-1\/changelog/, () => json(200, { isLast: true, values: [{ items: [{ field: 'reporter', from: 'author-1', to: 'other-1' }] }] }));
+  await assert.rejects(call(), /reporter or an assignee of this change earlier/);
 });
