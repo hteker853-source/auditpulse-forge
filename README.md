@@ -43,7 +43,7 @@ And the rules that stop the usual workarounds:
 
 > AuditPulse release gate: MED-1 is not audit ready (40/100). Missing: Risk & Safety Classification, Independent Peer Review, QA Verification.
 
-This applies to the board, the issue view and the REST API alike. For a Jira user without Confluence read permission, only the linked page's id, version and labels are used, read with app identity (`asApp()`), so the issue panel and sign-off snapshot match the workflow release gate. The page title is shown to that user as *Restricted procedure*, and page bodies are never read.
+This applies to the board, the issue view and the REST API alike. For a Jira user without Confluence read permission, only the linked page's id, version and labels are used, read with app identity (`asApp()`), so the issue panel and sign-off snapshot match the workflow release gate. The panel shows the Jira remote-link label alongside *Restricted procedure (page <id>)* without disclosing the Confluence-only title, and page bodies are never read.
 
 ### Binding the Release Gate to a Jira Workflow (Admin / Judge Guide)
 

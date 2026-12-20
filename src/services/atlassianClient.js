@@ -303,7 +303,19 @@ export function samesitePageId(url, origin) {
 async function fetchLinkedPages(client, issueKey, origin, useAsApp = false, cache = null, { strict = false } = {}) {
   const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`);
   if (!res.ok) throw new Error(`Cannot read links of ${issueKey}: ${res.status}`);
-  const ids = [...new Set((await res.json()).map((l) => samesitePageId(l?.object?.url, origin)).filter(Boolean))];
+  const rawLinks = await res.json();
+  const linkTitles = new Map();
+  const ids = [];
+  for (const l of rawLinks) {
+    const pid = samesitePageId(l?.object?.url, origin);
+    if (!pid) continue;
+    if (!linkTitles.has(pid)) {
+      ids.push(pid);
+      linkTitles.set(pid, String(l?.object?.title || '').trim());
+    } else if (!linkTitles.get(pid) && l?.object?.title) {
+      linkTitles.set(pid, String(l.object.title).trim());
+    }
+  }
   const appClient = useAsApp ? null : withRetry(api.asApp());
   const isAuthOrHidden = (r) => !r || r.status === 401 || r.status === 403 || r.status === 404;
   const resolvePage = async (id) => {
@@ -334,9 +346,13 @@ async function fetchLinkedPages(client, issueKey, origin, useAsApp = false, cach
     if (!pageRes?.ok || !labelRes?.ok) return null;
     const page = await pageRes.json();
     if (page.status !== 'current') return null;
+    const jiraLinkTitle = linkTitles.get(id) || '';
+    const restrictedTitle = jiraLinkTitle
+      ? `${jiraLinkTitle} — Restricted procedure (page ${page.id})`
+      : `Restricted procedure (page ${page.id})`;
     return {
       id: page.id,
-      title: restricted ? `Restricted procedure (page ${page.id})` : page.title,
+      title: restricted ? restrictedTitle : page.title,
       url: restricted ? `${origin}/wiki/pages/viewpage.action?pageId=${page.id}` : `${origin}/wiki${page._links?.webui || ''}`,
       version: page.version?.number ?? null,
       labels: ((await labelRes.json()).results || []).map((l) => l.name),

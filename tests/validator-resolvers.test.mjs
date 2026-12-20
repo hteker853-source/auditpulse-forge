@@ -130,15 +130,19 @@ test('Jira-only reviewer without Confluence access sees the same SOP, valid sign
     who === 'user' ? json(403, {}) : json(200, { results: [{ name: 'approved-sop' }] })
   );
   on('GET', /\/wiki\/api\/v2\/pages\/524289$/, (_p, _o, who) =>
-    who === 'user' ? json(404, {}) : json(200, { id: '524289', title: 'SOP-SEC-008', status: 'current', version: { number: 1 }, _links: { webui: '/spaces/MEDCOMP/pages/524289' } })
+    who === 'user' ? json(404, {}) : json(200, { id: '524289', title: 'Secret Confluence Title', status: 'current', version: { number: 1 }, _links: { webui: '/spaces/MEDCOMP/pages/524289' } })
   );
 
   // Before Peer Review: panel (asUser) and gate (asApp) both see 80/100 and ONLY Independent Peer Review missing
   const panelBefore = await r.handler.getIssueAudit({ context: { extension: { issue: { key: 'MED-2' } }, accountId: 'reviewer-2' }, payload: {} });
   const gateBefore = await v.validateReleaseTransition({ issue: { key: 'MED-2' } });
   assert.equal(panelBefore.score, 80);
-  // A page the viewer cannot read is counted, but its title is not disclosed to them
-  assert.equal(panelBefore.linkedSops[0].title, 'Restricted procedure (page 524289)');
+  // A page the viewer cannot read in Confluence shows the Jira remote link label + page id, never the Confluence-only title
+  assert.equal(panelBefore.linkedSops[0].title, 'SOP-SEC-008 — Restricted procedure (page 524289)');
+  assert.doesNotMatch(panelBefore.linkedSops[0].title, /Secret Confluence Title/);
+  const sopControl = panelBefore.controls.find((c) => c.id === 'sop_linkage');
+  assert.match(sopControl.evidence, /SOP-SEC-008/);
+  assert.match(sopControl.evidence, /page 524289/);
   assert.deepEqual(panelBefore.missingControls.map((c) => c.name), ['Independent Peer Review']);
   assert.equal(gateBefore.result, false);
   assert.match(gateBefore.errorMessage, /\(80\/100\)/);

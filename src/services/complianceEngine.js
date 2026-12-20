@@ -219,7 +219,12 @@ export function evaluateIssue({ issue, signoffs = [], linkedPages = [], relatedP
       weight: 25,
       passed: sops.length > 0,
       evidence: sops.length
-        ? `Linked: ${sops.map((s) => (s.version != null ? `${s.title} (v${s.version})` : s.title)).join(', ')}.`
+        ? `Linked: ${sops.map((s) => {
+          const parts = [];
+          if (s.id && !String(s.title || '').includes(`page ${s.id}`)) parts.push(`page ${s.id}`);
+          if (s.version != null) parts.push(`v${s.version}`);
+          return parts.length ? `${s.title} (${parts.join(', ')})` : s.title;
+        }).join(', ')}.`
         : linkedPages.length
           ? `${linkedPages.length} linked page(s), none labelled "${SOP_LABELS.join('" or "')}".`
           : 'No approved Confluence procedure linked to this issue.',

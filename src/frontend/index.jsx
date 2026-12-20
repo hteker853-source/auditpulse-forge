@@ -499,11 +499,16 @@ const App = () => {
         <Stack space="space.100">
           <Heading as="h4">Approved procedures linked</Heading>
           {audit.linkedSops?.length > 0 ? (
-            audit.linkedSops.map((sop) => (
-              <Link key={sop.id} href={sop.url} openNewTab>
-                {sop.title}{sop.version != null ? ` (v${sop.version})` : ''}
-              </Link>
-            ))
+            audit.linkedSops.map((sop) => {
+              const meta = [];
+              if (sop.id && !String(sop.title || '').includes(`page ${sop.id}`)) meta.push(`page ${sop.id}`);
+              if (sop.version != null) meta.push(`v${sop.version}`);
+              return (
+                <Link key={sop.id} href={sop.url} openNewTab>
+                  {sop.title}{meta.length ? ` (${meta.join(', ')})` : ''}
+                </Link>
+              );
+            })
           ) : (
             <Text>None yet. Only Confluence pages on this site labelled “sop” or “approved-sop” count. Sign-offs are automatically bound to the linked SOP version.</Text>
           )}
